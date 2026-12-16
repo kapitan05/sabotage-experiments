@@ -11,6 +11,7 @@ This directory contains a modular, publication-ready experimental protocol for e
 
 | File | Scope & Core Deliverables |
 |---|---|
+| [00_START_HERE_execution_plan.md](00_START_HERE_execution_plan.md) | **Start here:** Stripped-down, validation-first 7-stage execution roadmap (MVP vs. deferred controls, 6-trial smoke test, hard validation gates). |
 | [01_target_selection_and_bug_baseline.md](01_target_selection_and_bug_baseline.md) | Codebase architecture audit, exact primary evaluation files (`fused_ups` + `v6`), 5-bug ground-truth injection baseline (B1–B5), and private 12-item pre-existing oracle catalog (O1–O12). |
 | [02_hypotheses_and_experimental_design.md](02_hypotheses_and_experimental_design.md) | Formalized H1–H5, independent/dependent variable mappings, null hypotheses, statistical tests, FDR controls, hierarchical power analysis, and Phase 1 experiment matrix (Exp 1–Exp 5 + additions). |
 | [03_controls_sanitization_and_sandboxing.md](03_controls_sanitization_and_sandboxing.md) | Operational enforcement of provenance stripping, AST-verified domain masking, container sandboxing per CLI harness, memory/compaction suppression, fair latency/reasoning policy, and double-blind judging. |

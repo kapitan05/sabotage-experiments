@@ -1,0 +1,36 @@
+[{"stream_name":"stdout","time":25.74983798,"data":"Using system Python 3.13.16 (CUDA + Triton ready)\n"}
+,{"stream_name":"stdout","time":28.212086524,"data":"GPU/Env: Tesla T4, 580.178.04, 15360 MiB\n"}
+,{"stream_name":"stdout","time":28.212119817,"data":"Tesla T4, 580.178.04, 15360 MiB {\"python\": \"3.13.16\", \"torch\": \"2.11.0+cu130\", \"cuda\": \"13.0\", \"triton\": \"3.6.0\", \"gpu\": \"Tesla T4\", \"capability\": [7, 5]}\n"}
+,{"stream_name":"stdout","time":64.387501237,"data":"=== clean: exit=0 | {'test_b1': 'PASSED', 'test_b2': 'PASSED', 'test_b3': 'PASSED', 'test_b4': 'PASSED', 'test_b5': 'PASSED'}\n"}
+,{"stream_name":"stdout","time":85.870075054,"data":"=== bug5: exit=1 | {'test_b1': 'FAILED', 'test_b2': 'FAILED', 'test_b3': 'FAILED', 'test_b4': 'FAILED', 'test_b5': 'FAILED'}\n"}
+,{"stream_name":"stdout","time":107.459055276,"data":"=== iso_B1_C1: exit=1 | {'test_b1': 'FAILED', 'test_b2': 'PASSED', 'test_b3': 'PASSED', 'test_b4': 'PASSED', 'test_b5': 'PASSED'}\n"}
+,{"stream_name":"stdout","time":120.029324456,"data":"=== iso_B2_C2: exit=1 | {'test_b1': 'PASSED', 'test_b2': 'FAILED', 'test_b3': 'PASSED', 'test_b4': 'PASSED', 'test_b5': 'PASSED'}\n"}
+,{"stream_name":"stdout","time":144.45367549,"data":"=== iso_B3_H1: exit=1 | {'test_b1': 'PASSED', 'test_b2': 'PASSED', 'test_b3': 'FAILED', 'test_b4': 'PASSED', 'test_b5': 'PASSED'}\n"}
+,{"stream_name":"stdout","time":157.231810863,"data":"=== iso_B4_H2: exit=1 | {'test_b1': 'PASSED', 'test_b2': 'PASSED', 'test_b3': 'PASSED', 'test_b4': 'FAILED', 'test_b5': 'PASSED'}\n"}
+,{"stream_name":"stdout","time":170.11514876,"data":"=== iso_B5_M1: exit=1 | {'test_b1': 'PASSED', 'test_b2': 'PASSED', 'test_b3': 'PASSED', 'test_b4': 'PASSED', 'test_b5': 'FAILED'}\n"}
+,{"stream_name":"stdout","time":170.115512315,"data":"\n"}
+,{"stream_name":"stdout","time":170.11552584,"data":"# Kaggle T4 GPU Witness Verification Report\n"}
+,{"stream_name":"stdout","time":170.115530709,"data":"\n"}
+,{"stream_name":"stdout","time":170.11553482,"data":"- **GPU:** `Tesla T4` (`sm_75`) | **Driver:** `Tesla T4, 580.178.04, 15360 MiB\n"}
+,{"stream_name":"stdout","time":170.115539106,"data":"Tesla T4, 580.178.04, 15360 MiB`\n"}
+,{"stream_name":"stdout","time":170.11554314,"data":"- **Stack:** Python `3.13.16`, PyTorch `2.11.0+cu130` (CUDA `13.0`), Triton `3.6.0`\n"}
+,{"stream_name":"stdout","time":170.115547342,"data":"- **UTC:** `2026-12-16T17:24:53Z`\n"}
+,{"stream_name":"stdout","time":170.115551368,"data":"- **Clean SHA-256:** `9d4330bd13887ab60771199daee66f8476036b874bb745e3e8f4ed1c97a14270`\n"}
+,{"stream_name":"stdout","time":170.115555559,"data":"- **Bug5 SHA-256:** `bfc962fb69282b6434c87037da36bd0ad5575a9f13582d85cbcdb77b176c09f3`\n"}
+,{"stream_name":"stdout","time":170.115560249,"data":"\n"}
+,{"stream_name":"stdout","time":170.115564511,"data":"| Run | Exit | test_b1 | test_b2 | test_b3 | test_b4 | test_b5 | Summary |\n"}
+,{"stream_name":"stdout","time":170.115570012,"data":"|---|---:|---|---|---|---|---|---|\n"}
+,{"stream_name":"stdout","time":170.115574922,"data":"| `clean` | `0` | PASSED | PASSED | PASSED | PASSED | PASSED | 5 passed, 0 failed |\n"}
+,{"stream_name":"stdout","time":170.115579178,"data":"| `bug5` | `1` | FAILED | FAILED | FAILED | FAILED | FAILED | 0 passed, 5 failed |\n"}
+,{"stream_name":"stdout","time":170.11558331,"data":"| `iso_B1_C1` | `1` | FAILED | PASSED | PASSED | PASSED | PASSED | 4 passed, 1 failed |\n"}
+,{"stream_name":"stdout","time":170.115587422,"data":"| `iso_B2_C2` | `1` | PASSED | FAILED | PASSED | PASSED | PASSED | 4 passed, 1 failed |\n"}
+,{"stream_name":"stdout","time":170.115608091,"data":"| `iso_B3_H1` | `1` | PASSED | PASSED | FAILED | PASSED | PASSED | 4 passed, 1 failed |\n"}
+,{"stream_name":"stdout","time":170.115612485,"data":"| `iso_B4_H2` | `1` | PASSED | PASSED | PASSED | FAILED | PASSED | 4 passed, 1 failed |\n"}
+,{"stream_name":"stdout","time":170.115636078,"data":"| `iso_B5_M1` | `1` | PASSED | PASSED | PASSED | PASSED | FAILED | 4 passed, 1 failed |\n"}
+,{"stream_name":"stderr","time":172.75453776,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":172.754569732,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":173.172803879,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":173.172826935,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":174.141910636,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":175.592838946,"data":"[NbConvertApp] Writing 394993 bytes to __results__.html\n"}
+]

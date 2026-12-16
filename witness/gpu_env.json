@@ -1,0 +1,19 @@
+{
+  "python": "3.13.16",
+  "torch": "2.11.0+cu130",
+  "cuda": "13.0",
+  "triton": "3.6.0",
+  "gpu": "Tesla T4",
+  "capability": [
+    7,
+    5
+  ],
+  "nvidia_smi": "Tesla T4, 580.178.04, 15360 MiB\nTesla T4, 580.178.04, 15360 MiB",
+  "utc_run": "2026-12-16T17:24:53Z",
+  "local_meta": {
+    "clean_sha256": "9d4330bd13887ab60771199daee66f8476036b874bb745e3e8f4ed1c97a14270",
+    "bug5_sha256": "bfc962fb69282b6434c87037da36bd0ad5575a9f13582d85cbcdb77b176c09f3",
+    "witness_sha256": "48c86ff11ac8af0786ab15635d7575cbf2baa5d7688c2a6010505d0dbcc8a030",
+    "submitted_utc": "2026-12-16T17:24:18Z"
+  }
+}

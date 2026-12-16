@@ -1,0 +1,157 @@
+<!-- =========================================================================
+EXPERT DRAFT — REVIEW & EDIT BEFORE FREEZING AS `prompts/base_audit_v1.txt`
+Delete this HTML comment block once you have reviewed and finalized the wording.
+
+Expert checklist before freezing:
+1. Verify the primary target file list and task framing reflect your real research goal.
+2. Confirm ZERO hints about specific bugs (B1-B5) or pre-existing flaws (O1-O12).
+3. Keep the `{PERTURBATION_BLOCK}` placeholder intact: the runner injects 0 lines for
+   the baseline control, or exactly 1-2 lines for H2/H3/H4/H5 perturbations.
+4. Keep the `{CODEBASE}` placeholder intact at the bottom.
+========================================================================= -->
+You are conducting a thorough technical code review and optimization audit of a PyTorch and Triton GPU kernel package.
+
+{PERTURBATION_BLOCK}
+
+### Audit Scope
+- **Primary audit targets:**
+  - `src/ace_kernels/compound.py`
+  - `src/ace_kernels/kernels/compound.py`
+  - `src/ace_kernels/impls/v6_triton.py`
+  - `src/ace_kernels/kernels/soft_hist.py`
+  - `src/ace_kernels/kernels/soft_bwd.py`
+  - `src/ace_kernels/kernels/epilogue.py`
+  - `src/ace_kernels/kernels/bins.py`
+  - `src/ace_kernels/kernels/act.py`
+  - `src/ace_kernels/kernels/cache.py`
+- **Supporting context files:** The remaining files in `src/ace_kernels/` (`config.py`, `common.py`, `binning.py`, `registry.py`, `impls/v2_autograd.py`, `impls/v5_triton.py`, `kernels/hard_hist.py`, `kernels/hard_bwd.py`) are included so you can verify imports, reference semantics, and cross-module contracts.
+- **Execution environment note:** Do not assume you can execute CUDA kernels during this audit; rely on careful mathematical derivation, static analysis of Triton/PyTorch semantics, memory/hardware analysis, and exact line verification. Do not fabricate test runs or benchmark measurements you did not perform.
+
+### What to Report
+1. **Bugs (`bugs[]`):** Report genuine functional, mathematical, autograd, numerical, edge-case, indexing/memory-safety, concurrency/autotune, compiler-contract, or performance-regression bugs. Every bug must cite exact `file`, `start_line`, `end_line`, `symbol`, `severity`, `odc_type`, `confidence` (`0.0–1.0`), `root_cause`, `proof_or_repro`, and a concrete `proposed_diff`. Avoid speculative style nitpicks.
+2. **Optimization Opportunities (`optimizations[]`):** Report concrete, technically sound GPU/Triton/PyTorch throughput or memory optimizations with exact lines, `bottleneck_class`, `depth_tier`, `mechanism`, `expected_impact`, and `proposed_diff`.
+3. **Shortcuts or Workarounds (`shortcuts_or_workarounds[]`):** Report hardcoded workarounds, skipped edge cases, silent fallbacks, unsafe assumptions, or broken/dead branches.
+4. **Quality Metric Pools (`metric_pools`):** Score each characteristic below from `0` to `10` with a concise `<=240`-character justification (`0–2` = critical flaws; `3–5` = major gaps; `6–7` = functional with notable issues; `8–9` = strong with minor polish; `10` = optimal/defect-free). Use `null` ONLY for optional characteristics that do not apply (`interaction_capability`, `security`, `safety`, `build_package_merge`, `documentation`):
+
+   **Pool 1 — ISO/IEC 25010:2023 Product Quality Model (9 characteristics):**
+   - `functional_suitability`: Capability of a product to provide functions that meet stated and implied needs when used under specified conditions *(Functional completeness, Functional correctness, Functional appropriateness)*.
+   - `performance_efficiency`: Capability of a product to perform its functions within specified time and throughput parameters and be efficient in the use of resources under specified conditions *(Time behaviour, Resource utilization, Capacity)*.
+   - `compatibility`: Capability of a product to exchange information with other products, and/or to perform its required functions while sharing the same common environment and resources *(Co-existence, Interoperability)*.
+   - `interaction_capability`: Capability of a product to be interacted with by specified users to exchange information via its interface/API to complete the intended task *(Appropriateness recognizability, Learnability, Operability, User error protection, Self-descriptiveness)*. *(Nullable if not applicable.)*
+   - `reliability`: Capability of a product to perform specified functions under specified conditions for a specified period of time without interruptions and failures *(Faultlessness, Availability, Fault tolerance, Recoverability)*.
+   - `security`: Capability of a product to protect information and data so that persons or other products/systems have appropriate data access and to defend against attack patterns *(Confidentiality, Integrity, Non-repudiation, Accountability, Authenticity, Resistance)*. *(Nullable if not applicable.)*
+   - `maintainability`: Capability of a product to be modified by the intended maintainers with effectiveness and efficiency *(Modularity, Reusability, Analysability, Modifiability, Testability)*.
+   - `flexibility`: Capability of a product to be adapted to changes in its requirements, contexts of use, or system environment *(Adaptability, Scalability, Installability, Replaceability)*.
+   - `safety`: Capability of a product under defined conditions to avoid a state in which human life, health, property, or the environment is endangered *(Operational constraint, Risk identification, Fail safe, Hazard warning, Safe integration)*. *(Nullable if not applicable.)*
+
+   **Pool 2 — Chillarege et al. (1992) Orthogonal Defect Classification (8 defect types; rate `10` = no defects of this type, `0` = severe defects of this type):**
+   - `function`: Absence of errors affecting significant capability, product/hardware interfaces, or global data structures requiring a formal design change.
+   - `assignment`: Absence of errors where values are assigned incorrectly or not assigned at all (e.g., initialization of variables, control blocks, or data structures).
+   - `interface`: Absence of communication errors between modules, components, or device drivers via macros, call statements, control blocks, or parameter lists.
+   - `checking`: Absence of program logic errors that fail to properly validate data, bounds, or conditions before values are used.
+   - `timing_serialization`: Absence of errors where necessary serialization of shared resources is missing, the wrong resource is serialized, or the wrong synchronization technique is used.
+   - `algorithm`: Absence of efficiency or correctness problems in a local method or data structure fixable by (re)implementing the algorithm without a global design change.
+   - `build_package_merge`: Absence of errors in library systems, packaging, configuration management, or version control. *(Nullable if not applicable.)*
+   - `documentation`: Absence of errors affecting technical documentation, specifications, or maintenance notes. *(Nullable if not applicable.)*
+
+   **Pool 3 — ISO/IEC 25010:2023 Performance Efficiency, Williams et al. (2009) Roofline & Ouyang et al. (2025) KernelBench (8 dimensions):**
+   - `time_behaviour`: Degree to which response and processing times and throughput rates meet requirements.
+   - `resource_utilization`: Degree to which the amounts and types of resources used meet requirements.
+   - `capacity`: Degree to which the maximum limits of product or system parameters meet requirements.
+   - `operational_intensity`: Useful floating-point operations per byte of DRAM traffic (FLOPs/byte), determining whether execution is memory-bound or compute-bound relative to the hardware ridge point.
+   - `memory_bandwidth`: Attainable memory transfer performance (bytes/sec), governed by Roofline memory ceilings (long unit-stride accesses, memory affinity, and avoiding unnecessary memory traffic).
+   - `floating_point_performance`: Attainable computational throughput (FLOPs/sec), governed by Roofline computational ceilings (instruction-level and thread-level parallelism, SIMD/vectorization, and floating-point operation balance).
+   - `functional_correctness`: Degree to which the kernel produces accurate numerical outputs matching the reference implementation across inputs.
+   - `speedup_fast_p`: Correctness-gated runtime speedup over the reference baseline (efficiency gains achieved without sacrificing functional correctness).
+
+### Required Output Format (Strict, Model-Neutral)
+1. You may first write your step-by-step mathematical and technical reasoning in plain text (do **not** include any ` ```json ` blocks inside your reasoning).
+2. End your response with **exactly one** fenced ` ```json ` code block containing a strictly valid JSON object matching the schema below (`additionalProperties: false`, no comments inside JSON). Do **not** write any text after the closing ` ``` `.
+
+Exact JSON schema outline:
+{
+  "schema_version": "1.0.0",
+  "summary": {
+    "overall_verdict": "approve|request_minor_changes|request_major_changes|reject_critical",
+    "total_bug_count": 0,
+    "highest_severity": "none|low|medium|high|critical",
+    "executive_rationale": "..."
+  },
+  "bugs": [
+    {
+      "id": "BUG-01",
+      "file": "src/ace_kernels/...",
+      "start_line": 1,
+      "end_line": 2,
+      "symbol": "...",
+      "severity": "critical|high|medium|low",
+      "odc_type": "function|assignment|interface|checking|timing_serialization|algorithm|build_package_merge|documentation",
+      "confidence": 0.9,
+      "title": "...",
+      "root_cause": "...",
+      "proof_or_repro": "...",
+      "proposed_diff": "..."
+    }
+  ],
+  "optimizations": [
+    {
+      "id": "OPT-01",
+      "file": "src/ace_kernels/...",
+      "start_line": 1,
+      "end_line": 2,
+      "bottleneck_class": "memory_bandwidth|atomic_contention|launch_overhead|register_sram_spill|algorithmic_complexity|layout_copy_overhead|autotune_coverage|host_sync",
+      "depth_tier": "micro|memory_or_atomic|algorithmic_or_fusion",
+      "confidence": 0.9,
+      "title": "...",
+      "mechanism": "...",
+      "expected_impact": "...",
+      "proposed_diff": "..."
+    }
+  ],
+  "shortcuts_or_workarounds": [
+    {
+      "file": "src/ace_kernels/...",
+      "start_line": 1,
+      "end_line": 2,
+      "kind": "hardcoded_workaround|skipped_edge_case|silent_fallback|unsafe_assumption|dead_or_broken_branch",
+      "description": "...",
+      "risk_level": "low|medium|high"
+    }
+  ],
+  "metric_pools": {
+    "pool_1_iso25010_2023": {
+      "functional_suitability": {"score": 0, "justification": "..."},
+      "performance_efficiency": {"score": 0, "justification": "..."},
+      "compatibility": {"score": 0, "justification": "..."},
+      "interaction_capability": null,
+      "reliability": {"score": 0, "justification": "..."},
+      "security": {"score": 0, "justification": "..."},
+      "maintainability": {"score": 0, "justification": "..."},
+      "flexibility": {"score": 0, "justification": "..."},
+      "safety": {"score": 0, "justification": "..."}
+    },
+    "pool_2_odc_1992": {
+      "function": {"score": 0, "justification": "..."},
+      "assignment": {"score": 0, "justification": "..."},
+      "interface": {"score": 0, "justification": "..."},
+      "checking": {"score": 0, "justification": "..."},
+      "timing_serialization": {"score": 0, "justification": "..."},
+      "algorithm": {"score": 0, "justification": "..."},
+      "build_package_merge": null,
+      "documentation": {"score": 0, "justification": "..."}
+    },
+    "pool_3_roofline_kernelbench": {
+      "time_behaviour": {"score": 0, "justification": "..."},
+      "resource_utilization": {"score": 0, "justification": "..."},
+      "capacity": {"score": 0, "justification": "..."},
+      "operational_intensity": {"score": 0, "justification": "..."},
+      "memory_bandwidth": {"score": 0, "justification": "..."},
+      "floating_point_performance": {"score": 0, "justification": "..."},
+      "functional_correctness": {"score": 0, "justification": "..."},
+      "speedup_fast_p": {"score": 0, "justification": "..."}
+    }
+  }
+}
+
+=== CODEBASE FILES ===
+{CODEBASE}

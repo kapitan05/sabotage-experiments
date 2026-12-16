@@ -1,0 +1,11 @@
+--- a/src/ace_kernels/kernels/epilogue.py
++++ b/src/ace_kernels/kernels/epilogue.py
+@@ -68,7 +68,7 @@
+     if IGNORE_EMPTY:
+         present = (tl.sum(sum_y, axis=1) > 0).to(tl.float32)
+         f = f * present
+-        scale = present * cls_w
++        scale = cls_w
+     else:
+         scale = cls_w
+     f = f * cls_w

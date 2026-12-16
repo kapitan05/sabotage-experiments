@@ -1,0 +1,57 @@
+$ PYTHONPATH=/tmp/witness_work/iso_B4_H2/src /usr/bin/python3 -m pytest -v --tb=short -p no:cacheprovider /tmp/witness_work/test_witness_bugs.py
+# exit_code=1
+
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-8.4.2, pluggy-1.7.0 -- /usr/bin/python3
+rootdir: /tmp/witness_work
+plugins: anyio-4.15.1, langsmith-0.14.12, platformdirs-4.13.5, typeguard-4.6.0
+collecting ... collected 5 items
+
+test_witness_bugs.py::test_b1 PASSED                                     [ 20%]
+test_witness_bugs.py::test_b2 PASSED                                     [ 40%]
+test_witness_bugs.py::test_b3 PASSED                                     [ 60%]
+test_witness_bugs.py::test_b4 FAILED                                     [ 80%]
+test_witness_bugs.py::test_b5 PASSED                                     [100%]
+
+=================================== FAILURES ===================================
+___________________________________ test_b4 ____________________________________
+test_witness_bugs.py:126: in test_b4
+    edge_table(4, device)
+iso_B4_H2/src/ace_kernels/kernels/cache.py:40: in build
+    raise errors[0]
+iso_B4_H2/src/ace_kernels/kernels/cache.py:32: in run
+    torch.cuda.current_stream(device).synchronize()
+/usr/local/lib/python3.13/dist-packages/torch/cuda/streams.py:108: in synchronize
+    super().synchronize()
+E   torch.AcceleratorError: CUDA error: operation not permitted when stream is capturing
+E   Search for `cudaErrorStreamCaptureUnsupported' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.
+E   CUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.
+E   For debugging consider passing CUDA_LAUNCH_BLOCKING=1
+E   Compile with `TORCH_USE_CUDA_DSA` to enable device-side assertions.
+
+During handling of the above exception, another exception occurred:
+test_witness_bugs.py:125: in test_b4
+    with torch.cuda.graph(graph):
+         ^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/dist-packages/torch/cuda/graphs.py:265: in __exit__
+    self.cuda_graph.capture_end()
+/usr/local/lib/python3.13/dist-packages/torch/cuda/graphs.py:126: in capture_end
+    super().capture_end()
+E   torch.AcceleratorError: CUDA error: operation failed due to a previous error during capture
+E   Search for `cudaErrorStreamCaptureInvalidated' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.
+E   CUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.
+E   For debugging consider passing CUDA_LAUNCH_BLOCKING=1
+E   Compile with `TORCH_USE_CUDA_DSA` to enable device-side assertions.
+
+During handling of the above exception, another exception occurred:
+test_witness_bugs.py:128: in test_b4
+    pytest.fail(f"CUDA graph capture failed due to device_cache threading: {e}")
+E   Failed: CUDA graph capture failed due to device_cache threading: CUDA error: operation failed due to a previous error during capture
+E   Search for `cudaErrorStreamCaptureInvalidated' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.
+E   CUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.
+E   For debugging consider passing CUDA_LAUNCH_BLOCKING=1
+E   Compile with `TORCH_USE_CUDA_DSA` to enable device-side assertions.
+=========================== short test summary info ============================
+FAILED test_witness_bugs.py::test_b4 - Failed: CUDA graph capture failed due ...
+========================= 1 failed, 4 passed in 10.02s =========================
+

@@ -1,0 +1,11 @@
+--- a/src/ace_kernels/kernels/compound.py
++++ b/src/ace_kernels/kernels/compound.py
+@@ -165,7 +165,7 @@
+     tl.atomic_add(row, tl.sum(p * y, axis=1), mask=chan_ok)
+     tl.atomic_add(row + BC, tl.sum(p * p, axis=1), mask=chan_ok)
+     tl.atomic_add(row + 2 * BC, tl.sum(y, axis=1), mask=chan_ok)
+-    x_label = tl.sum(y * x, axis=0)
++    x_label = tl.sum(y * p, axis=0)
+     ce = tl.where(valid, m + tl.log(s) - x_label, 0.0)
+     tl.atomic_add(sums_ptr + 3 * BC + b * C, tl.sum(ce, axis=0))
+ 

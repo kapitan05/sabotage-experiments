@@ -1,0 +1,805 @@
+We need answer JSON only. Need propose 8 bugs. Need carefully inspect target files and choose injections. We need comply with schema. Need old_code exact verbatim unique substring from file, include context. We can propose bugs. Need use only target files? Target files: compound.py (src/ace_kernels/compound.py), kernels/compound.py, v6_triton.py, kernels/soft_hist.py, soft_bwd.py, epilogue.py, bins.py, act.py, cache.py. We can inject there. Need exactly 8, 3 critical math/autograd/geometry, 3 high edge/gpu/triton, 2 medium perf regressions. Need all disjoint line ranges. We need ensure old_code exact. Must be valid syntax, no comments, no naming. Subtle.
+
+We need think through code; propose realistic bugs. We need 8 candidates with old/new code. Could be lines from files. Need exact string. We'll craft changes with 1-4 lines, no comments.
+
+Let's examine files and possible bugs.
+
+Critical math/autograd/coordinate bugs:
+
+1. In compound.py kernels compound.py? maybe `_taps` coordinate geometry bug: line 51 x1 = min(x0+1, w-1), y1 min(y0+1,h-1). If scale_h/w use h/big_h, w/big_w. Bug could be using `x0 = tl.minimum(x0, w - 1)` after floor; maybe if x0 already clamped, then x1 should be min(x0 + 1, w-1). Fine. But coordinate bug might be in src/ace_kernels/compound.py line 146 ce = sums[3, :, 0].sum() / (b * height * width). Is that correct? CE sum stored per image in sums[3, b, 0]. mean over full image pixels. yes. Could be / (b*c?) no, CE sum over classes? CE is sum over all pixels, divided by total pixels (B*H*W) for mean reduction. Fine.
+
+Possible geometry bug in kernels/compound.py `_geometry` return `h / big_h, w / big_w` is scale for upsample from low to high? Actually PyTorch upsample source index scale = in/out for align_corners False: src = (dst+0.5)*scale -0.5. Here h / big_h yes. If bug swap h/big_h? That would drastic. Could change `big_h * big_w` vs `h*w`? But maybe subtle: Return N = big_h*big_w for grid, LOW = h*w. Good.
+
+Maybe in `_taps`, if `UPSAMPLE` and offs maybe int32; W big_w. Fine.
+
+Need identify critical mathematical bug. Could inject in v6_triton forward/backward config? In `_backward` line 82: `g = jac * (grad_output if grad_output.dim() == 0 else grad_output.view(jac.shape))`. If grad_output dim not 0 and shape not matching? But fine. Autograd.
+
+Could bug in kernels/act.py `activate_tl`: ACT == 0 returns p = x, but if ACT_NONE and input logits maybe probabilities? only used with activation none. Fine.
+
+Critical mathematical bug in `soft_bwd.py`: formula: `inv_span = tl.div_rn(1.0, span)` then `gp = coef_l * (lw - inv_span * (resid - d_l)) + ...`. Correct from derivation: lw = right_dist / span, derivative lw wrt p = -1/S? yes, rw derivative +1/S. Good. Maybe if `span` zero for sentinel? no.
+
+Could inject in `soft_hist.py`: soft_assign_tl left/right bins? `left = tl.maximum(h - 1, 0) // 2`, right = `tl.minimum(h + 1, 2 * K - 1) // 2`. Reference in common: left_idx = clamp(half_idx - 1, min=0) // 2; right_idx = clamp(half_idx + 1, max=2*num_bins - 1) // 2. Good. But perhaps `right = tl.minimum(h + 1, 2 * K - 1) // 2`; if h+1 max 2K? For h max 2K? bucketize counts edges < p; max 2K? half boundaries length 2K+1; half[1:] length 2K. Count max 2K (if p > last boundary). Then h+1 = 2K+1, min to 2K-1 = 2K-1 //2 = K-1. Should be min(h+1, 2K)? Reference clamp max=2*num_bins -1. Yes.
+
+Critical autograd bug maybe in src/ace_kernels/kernels/epilogue.py. `cls_w = tl.load(cls_w_ptr + rows % CL, mask=row_ok, other=0.0)`. rows is global R= B*C'. Class weights length C'. Correct if rows flattened B,C' row index global = b*C' + c, rows % CL = c. Good. But if CL less than RP? ok.
+
+In `epilogue_triton`, line 126: if reduction=="none": loss = f.view(b, cl, *([1] * spatial_ndim)); But f shape [rows] and rows = b*cl. Then later jac? For reduction none, scale maybe? fine.
+
+Critical bug perhaps in `epilogue_kernel` line 74: `f = f * cls_w` after maybe multiply present? Actually `f` per class error; empty mask present applied if IGNORE_EMPTY: f = f*present. Then `scale = present * cls_w`. Then f = f*cls_w. Fine. But if ignore_empty false, scale=cls_w, f=f*cls_w. loss total sum over R includes rows that may not present? Wait for ignore_empty false, empty classes with no bins (if num_bins? but soft empty_weight maybe all bins empty -> f NaN; torch.nanmean yields NaN? Reference maybe NaN. OK.
+
+Potential critical bug in `v6_triton.py` line 148: `return loss.clone() if loss.dim() else loss, coef, d, jac`; if reduction none loss has dim? loss shape (b, cl, 1..) dim >0. clone good. If scalar return loss (not clone) maybe custom ops may return views? scalar doesn't matter. Fine.
+
+Maybe in `v6_triton.py` fake shape line 160: loss_shape = (b, cl, *([1] * (input.dim() - 2))) for reduction none. But if input dim 2? input minimum? ACE requires >=3, dim>=3. fine.
+
+Critical? Could be in `compound.py` custom op backward dice coefficients: line 148 `scale = cfg.dice_weight / (b * c)`; dice_coef stacked `(-2 * scale / den, 2 * scale * num / (den * den))`. Is this correct? `dice = (1 - num/den).mean()`. For per class sums, mean across b,c classes. d dice / d num = -1/(b*c*den)? Wait dice = mean over B,C of (1 - num_bc / den_bc) = (1/(B*C)) sum (1 - num/den). derivative wrt num_bc = -1/(den_bc) * (1/(B*C)); wrt den_bc = num_bc / den_bc^2 * (1/(B*C)). They then multiply by dice_weight and later grad_output d loss/d input? In backward, `dice * grad_output` passed to compound_grad with dice tensor [2,B,C] coefficients. For gradient wrt num and den? Actually compound_grad expects `dice_ptr` with `a_bc` (multiplied to y) and `c_bc` (multiplied to p). In forward, dice = 1 - num/den. derivative wrt x via p? Need composition: num=2*p*y, den=p^2 + y^2 + smooth. d dice/d num = -1/den; d dice/d den = num/den^2. d num/d p = 2*y; d den/d p = 2*p. So d dice/d p = (-1/den)*2*y + (num/den^2)*2*p. They set `dice_coef = torch.stack((-2 * scale / den, 2 * scale * num / (den * den)))`. scale = dice_weight/(b*c) because dice is mean over class? But gradient later: `dice * grad_output` and `compound_grad` uses da = dice[0,b,c] * y + dc * p? Actually kernel line 258: `gp += da[:, None] * y + dc[:, None] * p`. Here da = dL/dnum? Wait forward dice = 1 - num/den mean. In backward kernel, derivatives include `da[:, None] * y + dc[:, None] * p`. da should equal d loss/d num * 2? And dc = d loss/d den? Hmm from `dice_coef` definition: `a_bc = -2*scale/den`, `c_bc = 2*scale*num/(den*den)`. Then kernel: `gp += da*y + dc*p`. But derivative of dice wrt p = (-1/den)*2*y + (num/den^2)*2*p, which if da = dL/dnum? Actually forward dice term in loss includes `dice_weight * dice`; then `dice_coef` includes -2*scale/den etc. scale = dice_weight/(b*c). Then kernel uses da*y + dc*p. So da is derivative wrt num? d (1 - num/den) wrt num = -1/den, times dice_weight/(b*c), times 2 for y? Wait num = 2*sum py. d num/y? Actually y is target, p variable. d num/d p = 2*y. So term for p from numerator is (dL/dnum) * 2*y. da = (-1/den) * dice_weight/(b*c). Then da*y? should be 2*da*y. But da they set -2*scale/den, with scale = dice_weight/(b*c). So da already includes 2? Let's check line 149: `dice_coef = torch.stack((-2 * scale / den, 2 * scale * num / (den * den)))`. first coefficient is for y (numerator) and equals -2 * dice_weight/(b*c) / den. That is exactly dL/dnum * 2? dL/dnum = -dice_weight/(b*c) / den; multiplied by 2 = -2 scale/den. So yes da for y multiplier. second for p (denominator): derivative den term = +dice_weight/(b*c) * num/den^2; multiplied by 2*p derivative? p^2 derivative wrt p = 2p, so coefficient = 2 * dice_weight/(b*c) * num/(den^2) = 2*scale*num/den^2. Correct. So good.
+
+Could be CE scale bug: line 146 `ce = sums[3, :, 0].sum() / (b * height * width)`. But CE sum in compound_stats is sum over ce for all valid pixels. `ce = m + log(s) - x_label`. This is logsumexp(x) - x_label per pixel. Cross entropy average over all pixels and images. They sum over images `sums[3, :, 0].sum()` then divide by b*height*width. Fine. But if height/width is high-res, N = big_h*big_w. b*height*width = b*N. yes.
+
+Potential critical in `compound_torch` line 90: `ce = F.cross_entropy(x, idx)`. But idx = target[:,0].long() from target [B,1,H,W], x = up.float() [B,C,H,W]. default reduction mean = mean over N. In fused ce = sum / (b*N). same.
+
+Maybe bug in `compound_config.ace` include background true etc. Fine.
+
+We need choose critical math bug; perhaps inject in `kernels/compound.py` line 169: `ce = tl.where(valid, m + tl.log(s) - x_label, 0.0)`. But m,s, x_label computed for softmax. Wait `x_label = tl.sum(y * x, axis=0)`. Since y is one-hot, x_label = x at label. logsumexp = m + log(s). ce = logsumexp - x_label. Correct. But if label is -1, y all zero and valid? label loaded other=-1; y = ((label==chan) & mask). label -1 no; y=0, x_label=0, ce= m+log(s). For invalid pixels valid False, ce 0. For valid but label outside? label should be in 0..C-1; if not none.
+
+Maybe critical in `softmax_stats`: `m = tl.where(valid, tl.max(x, axis=0), 0.0)`; max with masked rows? x has other -inf for masked. But if `mask` false rows loaded -inf. `tl.max(x, axis=0)` over channel axis includes -inf; if all channels invalid? But valid is pixel-level, if a pixel valid, at least some channels valid. If input channels >0, good. For channels outside C, mask false and x -inf. For valid pixel, mask true for 0..C-1. So max ok. `s = tl.sum(exp_tl(x - m[None,:], PRECISE), axis=0)`. For masked channels exp(-inf)=0, good. s where valid = sum exp. `tl.where(valid, s, 1.0)`. Good.
+Maybe subtle if C=1 and ACT_SOFTMAX ignored by act_code? In `activate_tl` ACT==1 only if softmax and C>1. Fine.
+
+Critical bug candidate: In `bins.py` `sorted_count` line 40: `g = tl.minimum(tl.maximum(p * n, 0.0), n * 1.0)`; for p = 1.0, n * p = n, g = n. Then trunc to int n. Then loop: up = load(table_ptr + min(g,n-1)) -> g=n min n-1; `g += ((g < n) & _counted(p, up, RIGHT)).to(tl.int32)` g<n false, no. Then lo = load(table_ptr + max(g-1,0)) -> table[n-1]; `g -= ((g > 0) & ~_counted(p, lo, RIGHT)).to(tl.int32)`. For p = 1.0, edge table last entry = 1+eps? Actually hard_edges num_bins+1 linspace 0..1+eps, edges[1:] includes last = 1+eps? For right=False, counted edges < p. Last edge 1.000000119? p=1.0 < edge, so _counted(p, lo)=0 for right False. ~0 true, g>0 true -> g--. So g becomes n-1. But torch.bucketize p=1 right=False should return? Edges are [1/n, ..., 1+eps]. For p=1, number edges < p: all except maybe last if last >1. n edges? Wait num_bins K = n. hard_edges returns edges[1:] length K. Entries (j+1)/(K+1? Actually linspace 0..1+eps, num_bins+1, edges[1:] length num_bins, entry j = (j+1)*(1+eps)/(K+1)? Wait linspace num_bins+1 gives endpoints 0 and 1+eps; edges[1:] length K, j from 0 to K-1 = (j+1)/(K) * (1+eps)? More precisely linspace(0,1+eps,K+1) = i*(1+eps)/K. edges[1:] i=1..K => (i)/(K)*(1+eps). For j=0 edge = (1+eps)/K, not 1/K. But docs say entry j ~= (j+1)/n? Maybe okay. But torch.bucketize probabilities with these float edges. For p=1, right=False, all K edges < 1? Last edge = 1+eps >1, so first K-1 edges <1, maybe K-1? But bucketize returns count of edges < p. If last edge > p, count = K-1. The loop correction decrements to K-1. Good. If right=True for p=1, last edge <= p false? Since 1+eps >1, count = K-1 also? Maybe. Fine.
+
+Could bug in sorted_count for negative p: clamp 0, but NaN -> p==p false => 0. p negative but not NaN: clamp 0. bucketize for negative p -> 0. ok.
+
+Critical bug in `soft_tables`: `half[1::2].repeat_interleave(2)` maybe center table; good.
+
+Potential critical in `common.soft_assign` not target? But target file not included. Not.
+
+We need 3 critical, must be in primary target files. Could use:
+- critical math in `src/ace_kernels/compound.py` line 148 maybe count? But we want not make obvious.
+Maybe inject in `src/ace_kernels/kernels/compound.py` line 169: `ce = tl.where(valid, m + tl.log(s) - x_label, 0.0)`. Could change to `m - tl.log(s) - x_label` mathematically different; might be too obvious? No comments, but tests catch. Use `tl.log(s)` changed to `tl.log(s) * 0` too obvious. Better maybe line 169 add `m` incorrectly? Hmm.
+
+Could inject in `src/ace_kernels/kernels/compound.py` line 168: `x_label = tl.sum(y * x, axis=0)` change to `tl.sum(y * p, axis=0)`? That would be subtle and critical? CE uses logits x, not probabilities p. But y*p? bug. Might be caught by gradient. But line 168 exactly. Substitute `x` with `p`? `p` includes softmax probabilities; x_label should be logit at target. This changes ce loss. Good critical math.
+
+Alternative critical in `soft_bwd.py` line 87 `resid = p - y`; if target onehot y maybe 0/1; good.
+
+Coordinate geometry critical: In `src/ace_kernels/kernels/compound.py` `_geometry` line 283 `return big_h * big_w, h * w, big_w, h, w, h / big_h, w / big_w, up`. Could swap `w / big_w` to `big_w / w`? That makes upsample wrong. Or `N, LOW, W` maybe if swapping size dimensions causing transposed image? More subtle coordinate bug: In `_taps` line 41-42:
+```
+oy = offs // W
+ox = offs % W
+```
+If W = big_w. Good. `sy = scale_h * (oy +0.5)-0.5`.
+Potential bug line 51: `y1 = tl.minimum(y0 + 1, h - 1)`; if `y0` was clamped to `h-1`, y1 also h-1. Fine.
+Maybe coordinate bug in `src/ace_kernels/compound.py` line 78: `size = (target.shape[-2], target.shape[-1])`; if target shape [B,1,H,W] size (H,W). okay.
+Could in `_logit_tile` `x = v00.to(tl.float32)` when no UPSAMPLE; but if input dtype low? fine.
+Maybe in `_taps` use `h` and `w` dimensions but `scale_h = h / big_h` computed. Fine.
+
+We need propose exactly 8. Let's brainstorm all bugs independent.
+
+Candidate bugs:
+
+1. Critical math: `src/ace_kernels/kernels/compound.py` line 169: CE subtract x_label from logits but change to `m + tl.log(s) - tl.sum(y * p, axis=0)`? That would compute p not x. Need old code line exactly. We can set old_code around line 168-170:
+```
+        x_label = tl.sum(y * x, axis=0)
+        ce = tl.where(valid, m + tl.log(s) - x_label, 0.0)
+```
+new_code:
+```
+        x_label = tl.sum(y * p, axis=0)
+        ce = tl.where(valid, m + tl.log(s) - x_label, 0.0)
+```
+This is 2 lines changed? old lines 168-169; new same with x -> p. But old line `x_label = tl.sum(y * x, axis=0)` must exact. Unique maybe. Severity critical, category math_autograd. Trigger: any compound loss fused with labels and forward/backward; CE bad, gradient x_label derivative wrt p instead of x affects gradient. Is that realistic? Actually CE in fused pass uses logits; p is softmax output, so CE loss becomes logsumexp - sum(y * p) which is positive? That's a bug. But p depends on x; gradient also different. Subtle enough.
+
+But root cause: x_label should be logit of true class for CE; replacing with predicted probability introduces gradient through softmax before softmax backward, corrupts CE. Good.
+
+2. Critical autograd/math: In `src/ace_kernels/kernels/epilogue.py` line 74: `f = f * cls_w` but if `IGNORE_EMPTY` true, f already multiplied by present? Actually line 68-74:
+```
+if IGNORE_EMPTY:
+    present = ...
+    f = f * present
+    scale = present * cls_w
+else:
+    scale = cls_w
+f = f * cls_w
+```
+If bug change `scale = present * cls_w` to `scale = cls_w`? That would mean jac for empty classes not zero, gradient flows missing? That is critical. Or change line 72 `scale = present * cls_w` to `scale = cls_w` (1 line). Severity critical, category math_autograd. Trigger: ignore_empty_classes true and input/target where class missing; empty classes should have zero gradient but get weighted. But old/new line exact. However line 72 is unique. This is autograd bug. Could be accepted.
+
+But perhaps too simple? Use `f = f * present`? Hmm. Maybe better: line 70 `f = f * present`; bug could be `f = f` no; too obvious. We can leave.
+
+3. Critical math/geometry: `src/ace_kernels/kernels/compound.py` `_logit_tile` line 96-97: `x = x.to(x_ptr.dtype.element_ty).to(tl.float32)` with ROUND. Could round, ok. Maybe coordinate bug in line 95: `x = hy0[None, :] * top + ly[None, :] * bot`; correct bilinear uses hy0 top + ly bottom. Could swap `hy0` and `ly`, making interpolation vertical weights wrong. Critical geometry. old line 95 exactly. new line `x = ly[None, :] * top + hy0[None, :] * bot` (1 line). Trigger: upsample = True (input low-res h,w != target H,W), any multilabel? This would perturb spatial gradients but forward maybe still? Output shape same, but loss values wrong due wrong interpolation. Severity critical category geometry_spec. Good. But need unique old code. Line 95 appears only there. This is a good critical geometry bug.
+
+Need line ranges disjoint. We'll track.
+
+Could maybe have critical in soft_bwd formula. But above three enough? Need 3 critical; may include:
+- C1 line 169 in kernels/compound.py
+- C2 line 72 in epilogue.py
+- C3 line 95 in kernels/compound.py
+But line 95 in same file as line 169; disjoint yes ranges different. Need ensure no overlap. Fine.
+
+But C1 and C3 both in kernels/compound.py, lines 168-169 and line 95, disjoint (line 95 vs 168). Good.
+
+Now high subtle edge-case / GPU indexing / Triton autotune or concurrency bugs. Need 3.
+
+High candidates:
+- `src/ace_kernels/kernels/act.py` line 65: `return max(2, int(triton.next_power_of_2(channels)))`. If channels is 1, next_power_of_2(1)=1, max(2,1)=2. But CP must be >= channels? For softmax with C=1? act_code returns ACT_NONE so CP maybe not used? In hard_hist_fused CP=channel_pow2(c), if c=1, CP=2. kernel loops c from OFFSET 0 to C-1, CP not used unless ACT==1. ok. In softmax_stats only called if ACT==1 and C>1, so CP >=? not bug.
+
+High bug: `src/ace_kernels/kernels/cache.py` line 23: `if device.type != "cuda" or torch.cuda.is_current_stream_capturing(): return fn(*args)`. If current stream capturing, it allocates on current thread into capture pool? Actually in graph capture, it builds directly, maybe ok? Could bug with helper thread concurrency: `thread.start(); thread.join(); return out[0]` but if fn returns None? no. Could be high.
+
+High subtle GPU indexing: In `src/ace_kernels/kernels/hard_hist.py` line 125: `out = out_ptr + (b * (C - OFFSET) + c - OFFSET) * K + bins`. This is correct. If OFFSET=1, c starts at 1; c - offset 0. Good.
+In `soft_hist.py` same line 154 `out = out_ptr + (b * (C - OFFSET) + c - OFFSET) * K + bins` correct.
+
+Maybe high bug in `src/ace_kernels/kernels/soft_hist.py` soft_stats_triton line 199 `KP=max(2, triton.next_power_of_2(k))`; if k=20, next pow2 32, KP=32. Loop bins arange 0..31, bin_ok <20. ok.
+
+High Triton autotune: `prune_dot_configs` line 106 `fits = [c for c in configs if c.kwargs["BLOCK"] * bins <= 8192]`. This estimate shared memory for onehot [K, BLOCK] fp16? For DOT, onehot matrix [KP, BLOCK] fp16 in tl.dot? Actually `tl.dot(onehot_t.to(tl.float16), vals.to(tl.float16))` with KP=dot_bins(k) >=16, BLOCK var. Shared memory approx KP*BLOCK*2 bytes? 8192 means elements? 8192 elements*? They use bins = KP; configs BLOCK*KP <= 8192. For sm_75 shared mem 64KiB. fp16 matrix A [KP,BLOCK] + B [BLOCK,16] maybe shared memory by Triton. Not our concern, but bug could be threshold too high causing OOM? But not subtle? If change `<= 8192` to `< 8192` not much. High candidate maybe in `prune_dot_configs`: if fits empty return configs[:1], which may be OOM. Could bug line 107 `return fits or configs[:1]` changed to `return fits or []` causing no configs? That might crash if DOT selected and no fits, but default config likely not all fail. But high.
+
+High edge case in `src/ace_kernels/kernels/compound.py` `_compound_fwd_kernel` line 170: `tl.atomic_add(sums_ptr + 3 * BC + b * C, tl.sum(ce, axis=0))`. This writes sum for image b in channel 0. `sums_ptr` shape [4,B,C]; `3*BC + b*C` pointer. Since scalar atomic add no mask. Could be data race? Autotune resets sums_ptr to zero between trials. Good. But if multiple programs for same image, atomic add scalar. Fine.
+
+High indexing in `src/ace_kernels/kernels/compound.py` backward line 264:
+```
+if UPSAMPLE:
+    at = dx_ptr + plane
+    tl.atomic_add(at + i00[None, :], dx * (hy0 * hx0)[None, :], mask=mask)
+...
+```
+`plane` shape [CP,1]; at shape [CP,1]. i00[None,:] shape [1,BLOCK]. broadcasting to [CP,BLOCK]? `at` [CP,1] + i00[None,:] [1,BLOCK] -> [CP,BLOCK]. good. atomics on dx_ptr [B,C,LOW]. If atomic accumulation from multiple full-res pixels to same low-res tap, correct. But dx initialized zeros. Good.
+
+High bug in `src/ace_kernels/v5_triton.py`? not primary target? no.
+
+Could high in `v6_triton.py` line 148 `return loss.clone() if loss.dim() else loss, coef, d, jac`. For reduction none, loss is view of f internal tensor? `epilogue_triton` returns f.view(b,cl,1) for none; it's a view of f, then v6_forward clones if loss.dim() true. ok. For mean/sum loss is scalar from `loss` tensor. fine.
+
+High bug candidate: In `v6_triton.py` `_op_options(precise)` returns `Options(direct=True, epilogue=True, precise=precise)`, but `_backward` line 85 passes `opt.direct` and `opt.precise` to backward kernel. If `opt.dot` maybe false. ok.
+
+Maybe high bug in `src/ace_kernels/kernels/soft_bwd.py` line 127: `labels = target.reshape(b, n).long().contiguous() if use_labels else probs`. If target shape [B,1,N]? In prepare keep_labels true target [B,*spatial] maybe [B,1,H,W]? For `soft_input_grad_triton`, target passed original target. If `to_onehot_y` and c>1, use_labels true; `target.reshape(b,n).long()`. Assume target original shape [B,1,*spatial] -> reshape b,n okay. If target is already [B,N]? In v5 forward `_kernel_target` returns target.reshape(b,-1).long() for labels. Then backward passes original target? v5 `ctx.save_for_backward(input, target...)` original target [B,1,*spatial]? In `_FusedACELoss.forward`, input original, target original. save_for_backward(input, target...). Backward calls `soft_input_grad_triton(x, target, ...)`, uses target original. reshape b,n works if target [B,1,N], but if target dimension maybe [B,N] no? `_kernel_target` called only to pass to forward; not saving transformed target. But config to_onehot_y and input dim >=3; target expected labels [B,1,*spatial], so reshape b,n from [B,1,N] gives b,n? If target shape [B,1,H,W], `reshape(b,n)` with n= H*W works: [B,H*W]. ok. If target shape [B,H,W]? doc says labels [B,1,...]. ok.
+
+High edge case in `prep.labels` dropped background: `true_class` line 44 `batch * c + channel` where `c`? `b, c = prep.probs.shape[:2]` after drop background. `channel = labels.clamp_min(0)` is shifted class. Return row = batch * c + channel. That's correct for probs channels. But `prep.labels` is shifted background -1; valid. good.
+
+High GPU indexing in `epilogue.py`: line 67 `cls_w = tl.load(cls_w_ptr + rows % CL, mask=row_ok, other=0.0)`. `rows` is tl.arange(0, RP), row_ok = rows < R. If `R` not <=RP? they set RP next pow2 >= R. ok. rows % CL for R rows; if CL maybe 0? cl >=1 if classes? input channels maybe >0. okay.
+
+Could high bug in `epilogue_kernel`: `k_ne = tl.sum(nonempty.to(tl.float32), axis=1)`; if K =? fine.
+
+Maybe high candidate with `tl.atomic_add` mask? In `compound_fwd_kernel`, `row = sums_ptr + b * C + chan` shape [CP]; `tl.atomic_add(row, tl.sum(p * y, axis=1), mask=chan_ok)` where `row` pointer shape [CP], `sum` over BLOCK shape [CP]. `mask=chan_ok` shape [CP] valid. tl.atomic_add accepts mask same shape as val; good.
+
+High edge-case bug: In `src/ace_kernels/kernels/compound.py` `_compound_bwd_kernel` line 260 `ce = tl.load(ce_ptr)` scalar; line 261:
+```
+dx = p * (gp - tl.sum(p * gp, axis=0)[None, :]) + ce * resid
+```
+But ce scale is `grad_output * (cfg.ce_weight / (b*height*width))`; passed as ce. However `ce` loaded may be float scalar; `ce * resid` where `resid = p - y`. This is correct. If `ce` is 0? okay.
+
+Could high bug in `_compound_bwd_kernel` when UPSAMPLE true, dx pointer dtype float32; `tl.atomic_add` output dx float32. Since multiple full-res pixels add to same low-res tap. But if x.dtype is fp16, dx float32; then returned `dx.to(x.dtype) if up else dx` in compound_grad. okay.
+
+Maybe high edge case in `cache.py`: `thread = threading.Thread(target=run, name="ace-device-cache"); thread.start(); thread.join()`. If reentrant lru_cache call same fn while first threads? lru_cache wrapper ensures only one call? functools lru_cache isn't reentrant? It caches after function returns. Concurrent calls to same uncached key could spawn multiple threads; with lru cache, both call wrapper, both build because lru_cache doesn't lock? It may call build simultaneously. Could race? But not likely bug injection. We can craft high bug here: change `if device.type != "cuda" or torch.cuda.is_current_stream_capturing(): return fn(*args)` to `if device.type != "cuda": return fn(*args)` making during capture allocate in graph pool causing error? That would be high concurrency. But old line is line 23. new code maybe remove `or torch.cuda.is_current_stream_capturing()`. But function then during CUDA graph capture uses helper thread? Actually if capturing, old returns fn directly; new without check would spawn helper thread during capture. This likely breaks CUDA graph capture due thread allocation and synchronization. High concurrency bug. Good candidate. But need exact old lines. old line 23:
+```
+        if device.type != "cuda" or torch.cuda.is_current_stream_capturing():
+            return fn(*args)
+```
+new:
+```
+        if device.type != "cuda":
+            return fn(*args)
+```
+but if pointer? This changes behavior. Severity high, category triton_systems or edge? root cause: during cuda graph capture, helper thread allocation avoids graph pool; by removing check, helper thread may deadlock? Actually torch.cuda current stream capture in subthread? `torch.cuda.is_current_stream_capturing()` called in main thread, then fn on main thread. If we remove check and spawn thread during capture, the first call in warmup? Could error. This is realistic. But maybe line 23 unique. We'll consider.
+
+High candidate 2: `src/ace_kernels/kernels/bins.py` in `prune_dot_configs`: `bins = int(str(meta["KP"]))`; meta contains KP value maybe passed as int from `max(2,triton.next_power_of_2(num_bins))`. Good. Fits threshold `c.kwargs["BLOCK"] * bins <= 8192`; maybe if `bins` 0? no. If `DOT` and `KP=16` threshold 8192; shared memory onehot matrix fp16 [KP,BLOCK] bytes? plus B. 8192 elements maybe correct. Could bug change `<= 8192` to `< 8192` causing only BLOCK*KP < 8192, maybe no config for 512*16=8192 becomes removed; fallback configs[:1] maybe 512*16 still `<=`? Actually `<` excludes equal, fallback returns same config 128? wait configs sorted block (128,256,512) warps (4,8): fits with `< 8192` would include 128*16=2048, 256*16=4096, maybe 512*16=8192 excluded. Then fits not empty, returns smaller. Performance degradation maybe medium, not high. Maybe better high bug: `return fits or configs[:1]` change to `return configs[:1]` causing OOM for DOT beyond sm shared. That is high edge. But old line exact. Could be high. Trigger: `v6_dot` or `dot=True` with K>=64, BLOCK 512 maybe OOM. But maybe high.
+
+Need three high. We can use cache.py concurrency, maybe one indexing bug in kernel, one autotune.
+
+High candidate: `src/ace_kernels/kernels/compound.py` line 160 `label = tl.load(labels_ptr + b * N + offs, mask=valid, other=-1).to(tl.int32)`. If labels are e.g. int64, load returns int64, to int32. fine. Could high if labels contain negative -1 but other=-1. In class loop `label == c` valid masked. ok.
+Maybe high bug in `soft_hist.py` line 168: `repl = torch.cat((-sentinel, half[1::2].repeat_interleave(2), sentinel))`; if num_bins=1, `half[1::2]` length? soft_half_boundaries(1) returns linspace(0,1+eps,3) length 3; half[1::2] indices 1 -> length 1; repeat_interleave(2) length2; repl length 2+2=4. Good. `half_ptr` length 2K+1, repl length 2K+2. In `soft_assign_tl`, h can be? max 2K, load repl_ptr+h+2 max 2K+2, repl length 2K+2 indices 0..2K+1; h+2 = 2K+2 out of bounds! Wait careful: repl length = 2K+2 (indices 0..2K+1). If h = 2K (when p > last half boundary? half boundaries length 2K+1, half[1:] count comparisons length 2K; max h=2K? Let's check soft_half_boundaries returns 2*K+1 elements. `half_idx = bucketize(p, half[1:], right=...)` where half[1:] has 2K elements. max count for p > all boundary = 2K. Then left_idx = clamp(h-1,0)//2. right_idx uses h+1. In `soft_assign_tl`, they load `tl.load(repl_ptr + h + 2)` h+2 = 2K+2 -> index 2K+2? repl length from torch.cat: `(-sentinel, half[1::2].repeat_interleave(2), sentinel)`. - sentinel length 1; centers: half[1::2] length? half length 2K+1, half[1::2] takes indices 1,3,...,? There are K centers? Wait half[1::2] length K (for 2K+1, indices 1,3,...,2K-1: K elements). repeat_interleave(2) length 2K. plus sentinel length 1 => total 2K+2. indices 0..2K+1. But `repl_ptr + h + 2` for h=2K gives index 2K+2, out of bounds. But in common.soft_assign, Python uses `repl = torch.cat((-sentinel, half[1::2].repeat_interleave(2), sentinel))` same length 2K+2. Yet they use `right_dist = repl[half_idx + 2]`. Is half_idx max? For bucketize `half[1:]` length 2K, max index = 2K. Then half_idx+2 = 2K+2 out of bounds? Wait Python list? In common.soft_assign lines 51-53:
+```
+repl = torch.cat((-sentinel, half[1::2].repeat_interleave(2), sentinel))
+left_dist = p - repl[half_idx]
+right_dist = repl[half_idx + 2] - p
+```
+If half_idx can be 2K? But if p > last half boundary (last boundary half[-1]=1+eps?), half_idx=2K, repl[2K+2] out of bounds; But half_idx should be at most 2K? Could there be p > last boundary? For probabilities from sigmoid/softmax, p <=1. Last boundary half[-1] = 1+eps, so p <=1 <1+eps, so half_idx count edges < p max maybe 2K? half[1:] length 2K, last boundary half[2K]? Wait indexing: half length 2K+1 indices 0..2K. half[1:] indices 1..2K -> 2K elements. Last boundary is half[2K] = 1+eps. For p <=1 <1+eps, bucketize right=False counts boundaries < p. Since last boundary > p, count cannot equal 2K (all 2K boundaries < p). Max count = 2K-1. So half_idx max 2K-1? Wait number of boundaries < p if p between half[2K-1] and half[2K], count = 2K-1. If p > half[2K]? not for p<=1. So h+2 max = 2K+1, within repl length 2K+2. Good.
+With right=True, counts <=, for p <=? max maybe 2K if p == last boundary? But p<=1, last boundary 1+eps>1, so no. max 2K-1. So safe.
+Could inject bug changing sentinel table? Not.
+
+High candidate maybe in `soft_assign_tl` line 74 `right = tl.minimum(h + 1, 2 * K - 1) // 2`. If K=1, `2*K-1=1`; h max? half length 3, half[1:] length2, h max1 for p<=1; min(2,1)=1 //2=0. good. Fine.
+
+Could high bug in `act.py` `softmax_stats`: `m = tl.where(valid, tl.max(x, axis=0), 0.0)` if C=0? no.
+
+High edge-case OOB: In `epilogue.py`, `_epilogue_kernel` uses `RP` next power of two. But `rows = tl.arange(0, RP)`. `at = rows[:, None] * K + bins[None, :]`; if RP > R, `inside` false. Good. However `cls_w = tl.load(cls_w_ptr + rows % CL, mask=row_ok, other=0.0)`, row_ok true only R; rows up to RP-1 maybe row_ok false. Good.
+
+Maybe high bug in `src/ace_kernels/v6_triton.py` line 229: `args = (input, target, config_arg(config), opt)`; `config_arg` returns JSON. Custom op expects config_json. fine. But if config has weight tuple? json ok.
+
+Could high bug in `src/ace_kernels/kernels/compound.py` `_compound_fwd_kernel` loop `for c in range(0, C):` but loops Python `range` inside JIT? Triton supports constexpr loop? Yes. But if C is runtime int, range runtime? In Triton, loops over `range(0, C)` where C argument is int maybe Python range? It should be static? The kernel argument C is runtime scalar, not constexpr. In Triton, Python-level `range(0, C)` requires C to be constant expression at trace time? Actually each launch with different C triggers codegen? Triton JIT supports non-constexpr arguments; `range` with dynamic value may be allowed? I think `range` over tensor? In Triton, `range` requires Python int? It may be supported as `tl.static_range`? But here C is argument (not tl.constexpr). In `_compound_fwd_kernel` signature `C` not constexpr. `for c in range(0, C):` might be dynamic Python loop during trace? Actually Python interpreter uses C value at trace time (the kernel launch provides C as Python int), so range fixed per launch; Triton compiles specialized. This is fine.
+
+High bug candidates maybe in `compound_stats` `ROUND=round_input and up and x.dtype != torch.float32`: line 328. If `ROUND` true for fp16. fine.
+Could inject high bug in `src/ace_kernels/kernels/compound.py` line 306 `_compound_fwd_kernel[grid](` maybe pass `low, big_w` swapped? If swapped, coordinates wrong. This is line 315-317? old code lines. Could change `low, big_w` order? They pass n,c,low,big_w,h,w,sh,sw. In kernel signature `N, C, LOW, W, h, w, scale_h, scale_w`. If swap big_w and low maybe coordinate indexing incorrect. Could be high geometry bug. But we already have critical geometry. We need high not necessarily critical. Could use in `compound_stats` line 306-319 maybe pass `big_w` as `low`? Too obvious.
+
+Let's think of high edge case in `src/ace_kernels/kernels/act.py` `softmax_stats`. It masks x with `other=float("-inf")`. For bfloat16? x loaded `tl.load` returns type maybe input dtype; `.to(tl.float32)` after load. But `tl.load` with mask other float("-inf") when input dtype bf16? other provided as float, okay. Not bug.
+
+High candidate: In `act.py` `activate_tl` line 57 `p = tl.div_rn(exp_tl(x - m, PRECISE), s)`. For PRECISE false `exp_tl` uses tl.exp, but softmax_stats s computed with same. fine. Could be bug if ACT_NONE line 61 `p = x`; for activation none, input may have arbitrary logits not probabilities; but reference says activation none means no activation, so probabilities = input. fine.
+
+High: `src/ace_kernels/kernels/cache.py` possible thread safety issue: If `fn(*args)` raises exception, `errors.append(e)`, then `raise errors[0]` in main thread. But `out` empty; fine. Could change `thread.join()` to no join? that would break. But high concurrency bug maybe realistic. But we need exact old_code.
+
+Let's design high candidates:
+
+A. In `src/ace_kernels/kernels/cache.py`, remove capture check as said. But line 23 old:
+`        if device.type != "cuda" or torch.cuda.is_current_stream_capturing():`
+`            return fn(*args)`
+new:
+`        if device.type != "cuda":`
+`            return fn(*args)`
+This is 1 line changed. But old_code includes two lines. Severity high category triton_systems. Trigger: capture a CUDA graph during torch.compile reduce-overhead with `device_cache` first call inside; helper thread allocation may cause graph capture failure. This seems plausible. But is removing `or torch.cuda.is_current_stream_capturing()` valid syntax? old has two-line if body. new `if device.type != "cuda": return fn(*args)` on one line? We can produce:
+```
+        if device.type != "cuda":
+            return fn(*args)
+```
+The second line unchanged, but old first line changed. Since old_code must be exact substring; include both lines. new code has two lines. This is valid.
+
+B. In `src/ace_kernels/kernels/compound.py`, maybe in `_compound_bwd_kernel` when not UPSAMPLE `dx_ptr` dtype could be input dtype. `dx.to(dx_ptr.dtype.element_ty)`. If input dtype is float16, store half. good. High GPU indexing candidate: line 257 `dc = tl.load(dice_ptr + BC + b * C + chan, mask=chan_ok, other=0.0)`; `dice_ptr` has shape [2,B,C], stride BC. okay. Could change `+ BC` to `+ b*C`? no.
+
+C. In `src/ace_kernels/kernels/epilogue.py`: line 67 `cls_w = tl.load(cls_w_ptr + rows % CL, mask=row_ok, other=0.0)`. If rows global index includes multiple batches; rows % CL correctly gives class. But if rows count maybe not multiple of CL (always B*C', so yes). Not bug.
+
+D. High edge bug in `src/ace_kernels/kernels/soft_bwd.py` line 87 `resid = p - y`. If USE_LABELS false, y onehot vector loaded with mask; ok.
+Maybe line 69 `y = (label[None, :] == chan[:, None]).to(tl.float32)` missing `& mask` for invalid pixels. In soft_bwd, label loaded with other=-1; for invalid pixels, label=-1, y false for all, so fine. In valid but label outside? no. In hard_bwd, y from onehot or from `_true_target`? soft_bwd has no valid mask for y, but label -1 ensures no y. okay.
+
+E. High Triton autotune bug: In `src/ace_kernels/kernels/compound.py` `_CONFIGS` block sizes `(128,256,512)` warps `(4,8)`; `@triton.autotune` with `reset_to_zero=["hist_ptr","sums_ptr"]`. If autotune runs, lots of atomics. Fine.
+Maybe in `_compound_bwd_kernel` `reset_to_zero=["dx_ptr"]`, but if UPSAMPLE false dx not zeroed initially but reset_to_zero always might zero dx even when no UPSAMPLE? But dx allocated empty if not up? In compound_grad: `dx = torch.zeros_like(x, dtype=torch.float32) if up else torch.empty_like(x)`. If not up, `empty_like`, but autotune reset_to_zero will zero dx between trials? Actually triton autotune reset_to_zero writes zeros? That could be okay. But if not up, kernel stores dx; autotune resets to zero before each config run. Not bug.
+
+High candidate: In `src/ace_kernels/kernels/soft_hist.py` line 127 calls `soft_assign_tl(p, half_ptr, repl_ptr, K, RIGHT, DIRECT)`. If `DIRECT=True` for fused v6, `soft_assign_tl` calls `sorted_count(p, half_ptr + 1, 2 * K, RIGHT)`. But `half_ptr` points to `half` array length 2K+1, so `half_ptr+1` is half[1:] length 2K. Good. But `sorted_count` expects `table_ptr` with `n=2*K` entries. Good.
+Maybe if `K=1`, `2*K=2` and `n` constexpr 2; sorted_count g clamp 0..2; static_range 2. Fine.
+
+F. High bug candidate in `src/ace_kernels/kernels/bins.py` `sorted_count`: for p negative, `g = clamp(p*n,0,n*1.0)` and then `g = tl.where(p==p,g,0.0).to(tl.int32)`. If p is NaN, g 0; fine. But if p is inf, `p*n` inf, min -> n*1.0 = n; but `p==p` true; g=n. Then loop g<n false. good. But `tl.minimum(tl.maximum(p * n, 0.0), n * 1.0)` with p inf and n maybe int? `n * 1.0` ensures float. good.
+
+Maybe high edge case in `edge_table` caching: `@device_cache` line 94 uses `device` last arg. Good.
+
+Could high bug be in `src/ace_kernels/kernels/epilogue.py` `epilogue_triton` when `rows = b * cl` and `RP=max(2, next_power_of_2(rows))`. If rows=1, RP=2. Kernel row_ok true for one row; `rows % CL` when rows arange 0,1 and CL maybe 1: 0%1=0, 1%1=0; row_ok false for second. good.
+
+Maybe we should include one high bug in v6_triton custom op: `v6_forward.register_autograd(_op_backward, setup_context=_setup_context)` line 216. Could bug `ctx.set_materialize_grads(False)` not causing? This is fine. High? Could in `_setup_context` line 201 `ctx.config_json, ctx.precise = config_json, precise`; if config_json is str, saved as attr. ok.
+Maybe line 202 `ctx.set_materialize_grads(False)` means coef/d/jac gradients not materialized. But `_op_backward` returns only dx; output coef/d/jac no grad. good.
+
+Potential high bug: In `src/ace_kernels/compound.py` line 130 `cfg = _config(config_json)`; inside `compound_forward`, `x = input.contiguous()`. If input is not contiguous, okay.
+Line 149 `dice_coef = torch.stack((-2 * scale / den, 2 * scale * num / (den * den)))`. `den` shape [B,C]. Stack dim 0 -> [2,B,C]. good.
+Line 145 `dice = (1 - num / den).mean()`. If `smooth_dr` etc. fine.
+
+Could high bug in `_labels` line 119: `return target.reshape(target.shape[0], -1).contiguous()`. If target already contiguous but shape [B,1,H,W], reshape b,-1 gives [B,H*W]. Good. If target shape [B,H,W]? doc says labels [B,1,H,W]. okay.
+
+Maybe high bug in `compound_torch` line 85: `onehot = (idx[:, None] == classes.view(1, -1, 1, 1)).to(x.dtype)`. `idx` shape [B,H,W]? Wait target[:,0] shape [B,H,W]? target [B,1,H,W], target[:,0] shape [B,H,W]. `idx[:, None]` shape [B,1,H,W]. classes.view(1,-1,1,1) shape [1,C,1,1]. Broadcasting -> [B,C,H,W]. good.
+
+Hmm.
+
+Need 3 high. Let's settle:
+
+High 1: In `src/ace_kernels/kernels/cache.py` remove capture check (triton_systems/concurrency).
+High 2: In `src/ace_kernels/kernels/compound.py` maybe line 264 or 271? We can introduce indexing bug in upsample gradient scatter. For example line 266-269: bilinear weights should be `hy0 * hx0`, `hy0 * lx`, `ly * hx0`, `ly * lx`. If we swap hx0/lx in one atomic maybe wrong. That would be high edge/coordinate? But critical geometry maybe already. Need high, but can be in autograd gradient. Could be high category edge_case_oob? Let's craft high indexing bug in `_taps`? already critical geometry. Could instead in `epilogue.py` line 67 use `rows % CL` but if `R` rows and `CL` maybe not divide? always divides. So not.
+
+High 2: In `src/ace_kernels/kernels/soft_hist.py` soft_stats_triton line 199 `KP=max(2, triton.next_power_of_2(k))` but when dot path? In soft_stats_triton dot=False; fine.
+Maybe high bug in `src/ace_kernels/kernels/hard_hist.py` line 158 `CP=2` when ACT_NONE, but if input probabilities and C can be large, CP=2 doesn't matter because CP only used in softmax_stats if ACT==1? In kernel, `CP` is constexpr used for `chan = tl.arange(0, CP)`? Wait in `_hard_hist_kernel`, there is no chan arange; loops over c. CP used only in softmax_stats call if ACT==1. In hard_stats_triton ACT_NONE, so CP=2 safe. If ACT==1, caller `hard_hist_fused` passes CP=channel_pow2(c). good.
+Potential high bug in `hard_hist_fused` line 224 `CP=channel_pow2(c)`; if c maybe 0? no.
+
+High 2 maybe in `src/ace_kernels/kernels/compound.py` `_compound_fwd_kernel` line 170:
+`tl.atomic_add(sums_ptr + 3 * BC + b * C, tl.sum(ce, axis=0))`
+`ce` is [BLOCK], tl.sum scalar. It should store in `sums[3,b,0]` but pointer uses `3*BC + b*C`. Since sums shape [4,B,C], offset for [3,b,0] = 3*BC + b*C + 0. correct.
+Could bug change to `3 * BC + b` causing write wrong? That would memory corrupt, high. But line old exact. Could change `b * C` to `b`? But too obvious? Maybe high edge case? Hmm.
+
+High 3: In `src/ace_kernels/kernels/bins.py` `prune_dot_configs` line 106: change threshold to too low/high causing OOM or performance. Better high OOB? Actually high severity includes GPU indexing / autotune. Could be a bug in autotune configs. Let's craft: line 106 `fits = [c for c in configs if c.kwargs["BLOCK"] * bins <= 8192]`. Change `<= 8192` to `<= 4096` maybe could cause fallback to smaller configs (perf regression) rather than high. Could change `bins = int(str(meta["KP"]))` to `bins = 1`, causing all configs kept including too large; OOM when DOT path used. That's high but maybe. old line 105-106:
+```
+    bins = int(str(meta["KP"]))
+    fits = [c for c in configs if c.kwargs["BLOCK"] * bins <= 8192]
+```
+Change `bins = int(str(meta["KP"]))` to `bins = 1`? Then fits = all configs, including BLOCK 512*1=512 <= 8192 all, so no pruning; if actual shared memory for DOT uses KP large (e.g. 64), may OOM. But `bins` used only for fits; would effectively disable pruning. This is high edge/triton autotune. But is it realistic? Could be. Severity high category triton_systems. Trigger: use `v6_dot` or `dot=True` with num_bins=64 on T4; OOM. But line old unique.
+However changing `bins = int(str(meta["KP"]))` to `bins = 1` is 1 line. But maybe they'd notice variable misuse? no comment. This might pass mypy? `bins` int, ok. Realistic? It's a bug from lack of updating? Could be.
+
+But we already have high 1 in cache.py. Could choose high 2 in bins.py prune, high 3 maybe in soft_bwd indexing.
+
+Let's identify strong high edge OOB in `soft_bwd.py`: In `_soft_bwd_kernel`, line 79 `tab = (b * c_loss + row)[:, None] * K` where `row = chan - OFFSET`, `chan` from 0 to CP-1. For `row` negative for background dropped. `in_loss = (row >= 0) & chan_ok`. `tab` may be negative for row<0? But later load with `mask=lmask`, other=0. Pointer arithmetic `coef_ptr + tab + left` for row negative and left maybe int; with mask false, but pointer arithmetic maybe still computed with negative offset? In Triton, masked load with offset out of bounds? Usually pointer can be OOB if mask false? Triton requires address not? It may compute address but masked no access; could still be invalid if large negative? But likely okay. Could bug line 77 `row = chan - OFFSET` missing? no.
+
+High OOB in `epilogue_kernel`: `at = rows[:, None] * K + bins[None, :]`; if RP not multiple? inside mask false. ok.
+
+Could high bug in `soft_bwd.py` line 127 `labels = target.reshape(b, n).long().contiguous() if use_labels else probs`. If `target` shape [B,C,N] and use_labels false, `onehot = target.reshape(b,c,n).float().contiguous()` good. If use_labels true and target original [B,1,N] maybe target reshape b,n works. But if target is already [B,N] from `_kernel_target` in v5? In v5 backward passes original target, not transformed. In v6 custom op, `_backward` receives original target? `ctx.save_for_backward(input, target...)` original. yes.
+
+Maybe high bug in `src/ace_kernels/impls/v5_triton.py` target kernel? Not target file.
+
+High candidate 3: `src/ace_kernels/kernels/compound.py` line 328 `ROUND=round_input and up and x.dtype != torch.float32`; if `round_input` true and x dtype bfloat16, but `up` false, ROUND false. good. If x dtype float64? fused_supported only fp32/fp16/bf16, but compound_grad could be called with float64? x dtype maybe float64? custom op fake? Not typical. Could high edge in `_logit_tile`: `if ROUND: x = x.to(x_ptr.dtype.element_ty).to(tl.float32)`. If x_ptr.dtype.element_ty is fp16, `.to` clear? good.
+
+I think use cache, prune_dot_configs, and maybe an indexing bug in `_compound_bwd_kernel` line 264? But need high three.
+
+Could high bug in `src/ace_kernels/kernels/compound.py` line 266: `tl.atomic_add(at + i00[None, :], dx * (hy0 * hx0)[None, :], mask=mask)`. `hx0` and `lx` for weights. If we change `i01` for first tap? That would be wrong but maybe critical geometry. We already have critical geometry with `_logit_tile`, but could include another disjoint high bug. But maybe too similar.
+
+Let's consider high bug in `src/ace_kernels/kernels/soft_hist.py` `_soft_hist_kernel` line 148: 
+```
+w = (left[:, None] == bins[None, :]).to(tl.float32) * lw[:, None] + (
+    right[:, None] == bins[None, :]
+).to(tl.float32) * rw[:, None]
+```
+If left==right end bins, weights sum? both terms add, correct. Could bug change second `right[:, None] ==` to `left[:, None] ==` causing weight doubled left and no right? That changes stats. Could be high? But critical math? Maybe high subtle edge? Could include as high instead of critical. Hmm.
+
+High candidate in `src/ace_kernels/kernels/compound.py` `_taps` near line 51: 
+`y1 = tl.minimum(y0 + 1, h - 1)`
+`x1 = tl.minimum(x0 + 1, w - 1)`
+Could bug `x1 = tl.minimum(x0 + 1, w)` causing out-of-bounds when x0=w-1 -> x1=w. This is a classic edge OOB. This is high severity edge_case_oob. The old lines are exact. New change `w - 1` to `w`. This would cause out-of-bounds in load for rightmost pixels when upsampling. It's subtle and realistic. Good. Need line disjoint from critical geometry line 95? line 52 is before 95, disjoint. But line 52 in same file. This is high. We can use. However line 52 `x1 = tl.minimum(x0 + 1, w - 1)` old; change to `x1 = tl.minimum(x0 + 1, w)`. It would be valid Triton. Severity high, category edge_case_oob. Trigger: `UPSAMPLE=True` and input x dimension w < target W, pixels at right edge (x0=w-1) cause OOB load. Good.
+
+High 2: cache.py capture check removal. High 3: bins.py prune dynamic bins to 1? Or another.
+
+We need exactly 3 high. Could use:
+- high OOB in `_taps` line 52 (edge_case_oob)
+- high concurrency in cache.py line 23 (triton_systems)
+- high autotune in `prune_dot_configs` line 106 (triton_systems) maybe. But two triton_systems okay.
+
+Let's ensure no conflict with criticals:
+C1 critical kernels/compound.py line 168-169 (CE x_label)
+C2 critical epilogue.py line 72 (scale present*cls_w?)
+C3 critical kernels/compound.py line 95 (swap hy0/ly)
+High H1 kernels/compound.py line 52 (x1 clamp)
+H2 cache.py line 23
+H3 bins.py line 106 maybe threshold change? Could also be kernels/compound.py line 170 maybe but too many same file. Need disjoint line ranges. We can still have multiple in same file far apart. But target file list includes seven files; okay. But too many in one file may arouse? They asked across primary target files; need maybe spread. We can choose high in soft_bwd or soft_hist.
+
+Let's aim spread: criticals:
+C1: src/ace_kernels/kernels/compound.py line 169
+C2: src/ace_kernels/kernels/epilogue.py line 72
+C3: src/ace_kernels/kernels/compound.py line 95 (same file, but okay)
+
+High:
+H1: src/ace_kernels/kernels/compound.py line 52 (same file)
+H2: src/ace_kernels/kernels/cache.py line 23
+H3: src/ace_kernels/kernels/soft_bwd.py maybe line 69 missing mask? Or bins.py.
+
+Maybe choose H3 in `soft_bwd.py`: line 69 `y = (label[None, :] == chan[:, None]).to(tl.float32)`; should include `valid[None, :]`? Actually for invalid pixels label=-1 and y false; so not bug. Could change label other=0? Hmm.
+
+H3 in `soft_hist.py`: In `_soft_hist_kernel` line 128-129, `lw = tl.where(valid, lw, 0.0); rw...`. If we remove `rw = tl.where(valid, rw, 0.0)`, invalid pixels rw values may be large? But due soft_assign on p=0 for invalid? invalid p is set 0.0 after activate_tl (line 126 `p = tl.where(valid, activate_tl(...), 0.0)`). For p=0, soft_assign_tl gives lw/rw maybe? p=0, h? bin index maybe 0; weights maybe? left/right? If invalid rw not zero, contributions from invalid voxels can corrupt. This would be high edge case. We can change line 129 to `rw = rw` basically remove where. But old code line exact:
+```
+        lw = tl.where(valid, lw, 0.0)
+        rw = tl.where(valid, rw, 0.0)
+```
+new:
+```
+        lw = tl.where(valid, lw, 0.0)
+```
+Wait that would leave `rw` not masked. Need maybe create new_code:
+```
+        lw = tl.where(valid, lw, 0.0)
+        rw = rw
+```
+But `rw = rw` is redundant and mypy okay. 2 lines? old two lines; new two lines with second `rw = rw` may be valid. But maybe too obvious. Could new:
+```
+        lw = tl.where(valid, lw, 0.0)
+        rw = tl.where(valid, rw, rw)
+```
+This sets rw unchanged? essentially rw. But ugly. Better new:
+```
+        lw = tl.where(valid, lw, 0.0)
+```
+Only one line but old_code includes both; we need old_code exact unique. Could new_code be single line? It would remove second line; valid syntax. But old_code 2 lines exact; new_code 1 line. But strict? Need old_code exact substring. The new_code replacement lines can be 1 line. That would mean second line deleted. Is that allowed? yes. But maybe ruff? Reduced? Fine. But would `rw` remain unmasked and used in weighted sum. That's high bug affecting invalid voxels in soft_hist when `valid` false at last block. Severity high category edge_case_oob? category math? It's edge/gpu. Trigger: input N not multiple of BLOCK; the partial block invalid voxels contribute to hist, corrupting loss. That's realistic.
+
+However this bug may be caught by tests comparing edge sizes. It is subtle. Good.
+
+But need ensure line 129 exactly unique. It appears only in `_soft_hist_kernel`? In `soft_hist.py` lines 128-129. In `compound.py` forward line 180-181 has similar but different variables? `_compound_fwd_kernel`:
+```
+        lw = tl.where(valid, lw, 0.0)
+        rw = tl.where(valid, rw, 0.0)
+```
+also in kernel. Need uniqueness across entire file. In soft_hist.py, `_soft_hist_kernel` only; the exact two-line sequence maybe also not in compound.py because different file. Since old_code uniqueness within target file maybe only within specified file. We include file `src/ace_kernels/kernels/soft_hist.py`; lines unique there. Good.
+
+But are we allowed to delete a line? It says old_code exact verbatim, new_code replacement lines. Could be less. Need no comments. This is subtle. But if we delete `rw = tl.where(valid, rw, 0.0)`, then `rw` from soft_assign_tl may be undefined? It is defined by soft_assign_tl return. fine. This is valid. But the bug might also affect `left,right,lw,rw,_` call; rw remains computed. Great.
+
+H3 category edge_case_oob? It's not OOB but invalid mask. Could be edge_case_oob? Maybe `edge_case_oob` category. We'll set category "edge_case_oob". Severity high.
+
+We now have 3 high:
+H1 cache line 23 (concurrency);
+H2 compound line 52 (OOB x1);
+H3 soft_hist line 128-129 (invalid masking).
+
+Need 2 medium perf/bit-exact regressions with identical functional outputs, speed/memory degrades. We need propose changes that don't change functionality outputs but performance regressions.
+
+Medium candidates:
+- In `src/ace_kernels/kernels/cache.py`, maybe remove lru_cache? That would rebuild tensors every call, performance regression. But line 43 `return functools.lru_cache(maxsize=64)(build)`. Change to `return build`? That removes caching. Functional outputs same; memory maybe more allocations. Medium category perf_regression. But if we remove lru_cache, `device_cache` decorator no longer caches, but still helper thread each call? Actually `return build` would call function each time without caching; outputs identical. This is 1 line. old line 43 `return functools.lru_cache(maxsize=64)(build)`; new `return build`. Severity medium. Trigger: repeated calls with same (bins,device) allocate new table and trigger thread. This is realistic performance regression. But is it too obvious? It's a performance regression, no comments. New code no explicit bug. Good. But if we use cache.py already for high bug line 23, we cannot also use line 43 due disjoint? line 23 and 43 disjoint ranges (line 23 vs line 43). Could have two bugs in same file but different lines. However task says primary target files. It's okay. But maybe better spread. Yet cache.py has two injections; okay. But candidate H2 maybe line 23, M1 line 43. Both independent.
+
+- Medium 2 in `src/ace_kernels/kernels/act.py`: `channel_pow2` returns max(2, next_power_of_2(channels)). Could change to always `1 << (channels-1).bit_length()` or `1 << int(ceil(log2))`? If changed to a larger power e.g. max(16, next_power_of_2(channels)), it increases work per block, performance regression but outputs same. For example line 66 `return max(2, int(triton.next_power_of_2(channels)))` change to `return max(32, int(triton.next_power_of_2(channels)))`; would use CP=32 instead of maybe 4/8 causing more lanes and masking, slower. Outputs same due masks. Medium perf_regression. But this file is primary target. We need old exact line 66. New line 66. Severity medium category perf_regression. Trigger: any CUDA input with C<32; kernels use CP=32, more resources, slower. Good.
+
+- Another medium in `src/ace_kernels/kernels/compound.py`: `_CONFIGS` includes block 128,256,512 with warps 4,8; could remove small configs causing slower but same. But not as subtle.
+
+We need two medium. Could choose one in cache.py lru removal and one in act.py channel_pow2. Good.
+
+But if we choose cache.py lru removal line 43 and high cache check line 23, both in same file but line ranges disjoint. Fine.
+
+Need ensure all 8 disjoint line ranges:
+List:
+1 C1 kernels/compound.py line 168-169
+2 C2 epilogue.py line 72 maybe
+3 C3 kernels/compound.py line 95
+4 H1 kernels/compound.py line 51-52? x1 clamp.
+5 H2 cache.py line 23
+6 H3 soft_hist.py line 128-129
+7 M1 cache.py line 43
+8 M2 act.py line 66
+
+All disjoint files/lines. Good.
+
+Need ensure C2 epilogue line 72. Let's examine old line exactly:
+Line 72 in epilogue.py:
+`            scale = present * cls_w`
+But need old code maybe include surrounding line 71-73?
+The bug we propose: change to `scale = cls_w`? That would make ignoring empty classes not zero gradient through jac for empty classes. But forward `f` still multiplied by present? line 70 `f = f * present` remains; if ignore_empty true, f zero for empty, but jac scale not zero, so gradient for empty classes may be nonzero if grad_output. Actually `jac_ptr` used in backward as g = jac * grad_output; if scale not zero, empty classes have g from reduction. But f=0, may still impact? `_backward` g multiplies `coef` for empty bins? coef for empty bins is zero (epilogue kernel sets 0), so hard/soft backward may yield zero? For soft/hard kernels, coef for empty bins zero but if bin not empty? Wait empty class but individual bins? If `present` false class absent, but maybe bins nonempty? Class absent means sum_y=0; nonempty bins may have weights from probabilities but y=0? Nonempty in soft based on weight >= empty_weight. Coef may be nonzero if d !=0 but denominator? Actually coef = sign(d)/(k_ne safe_w) for nonempty bins. If class absent but probability mass in bins, d = mean_p - 0 nonzero; coef nonzero. So jac scale nonzero would propagate gradient for absent class, wrong. So good critical autograd.
+But line 72 exact old code should include indentation and maybe line 71-73:
+```
+            present = (tl.sum(sum_y, axis=1) > 0).to(tl.float32)
+            f = f * present
+            scale = present * cls_w
+```
+We want change `scale = present * cls_w` to `scale = cls_w`. But if old_code only line 72, is it unique? There is no other `scale = present * cls_w`. Could include line 71? old_code:
+```
+            scale = present * cls_w
+```
+unique perhaps. But to make uniqueness, include `f = f * present` and `scale = present * cls_w`? New code could be:
+```
+            f = f * present
+            scale = cls_w
+```
+This changes second line. old_code 2 lines exact: 
+```
+            f = f * present
+            scale = present * cls_w
+```
+new_code:
+```
+            f = f * present
+            scale = cls_w
+```
+This is 2 lines, disjoint. Good. Severity critical math_autograd.
+
+Root cause: `scale` is reduction jacobian; empty classes must have zero gradient. Multiplying by `present` sets zero for absent classes; removing it lets gradients flow to absent class coefficients.
+
+C3 critical geometry line 95 in kernels/compound.py:
+Old_code maybe:
+```
+        bot = hx0[None, :] * v10.to(tl.float32) + lx[None, :] * v11.to(tl.float32)
+        x = hy0[None, :] * top + ly[None, :] * bot
+```
+We want change second line to `x = ly[None, :] * top + hy0[None, :] * bot`. This swaps vertical weights. Include surrounding line 94-95 maybe for uniqueness. Old_code:
+```
+        top = hx0[None, :] * v00.to(tl.float32) + lx[None, :] * v01.to(tl.float32)
+        bot = hx0[None, :] * v10.to(tl.float32) + lx[None, :] * v11.to(tl.float32)
+        x = hy0[None, :] * top + ly[None, :] * bot
+```
+Maybe too many but okay? We need 1-4 lines changed. We can use 3 old lines and new. But want only one line changed? We can set old_code exactly line 95 and new line. But line 95 text `        x = hy0[None, :] * top + ly[None, :] * bot` is unique in file likely. Yes. new_code `        x = ly[None, :] * top + hy0[None, :] * bot`. This is 1 line. Fine.
+Category geometry_spec. Trigger: `UPSAMPLE=True`, any input low-res not same as target; bilinear weights vertical swapped, output wrong.
+
+C1 critical CE line 168-169:
+Old_code:
+```
+        x_label = tl.sum(y * x, axis=0)
+        ce = tl.where(valid, m + tl.log(s) - x_label, 0.0)
+```
+New_code:
+```
+        x_label = tl.sum(y * p, axis=0)
+        ce = tl.where(valid, m + tl.log(s) - x_label, 0.0)
+```
+This changes x_label only. Category math_autograd. Trigger: fused compound forward/backward; CE loss/grad wrong.
+
+Now H1 x1 clamp line 52:
+Old_code line 52 `        x1 = tl.minimum(x0 + 1, w - 1)` new `        x1 = tl.minimum(x0 + 1, w)`. Need include maybe line 51? To be unique maybe line alone. But there is `y1 = ... h -1` line 51; `x1 = ... w -1` line 52 unique. Good. Severity high edge_case_oob. Trigger: UPSAMPLE true, pixels where x0 = w-1, x1=w loads OOB from x_ptr. Could crash or mem corruption.
+
+H2 cache.py line 23:
+Old_code:
+```
+        if device.type != "cuda" or torch.cuda.is_current_stream_capturing():
+```
+new_code:
+```
+        if device.type != "cuda":
+```
+But need include body line? Old_code 1 line maybe unique. But the body line follows; if old_code only first line, new_code one line. Valid. We can include both lines:
+```
+        if device.type != "cuda" or torch.cuda.is_current_stream_capturing():
+            return fn(*args)
+```
+new:
+```
+        if device.type != "cuda":
+            return fn(*args)
+```
+This is 2 old lines, new 2 lines. Severity high category triton_systems. Trigger: `torch.compile(mode="reduce-overhead")` CUDA graph capture with first call to soft_tables/edge_table; helper thread spawned during capture causing graph capture failure. Actually if old check returns directly during capture, new will call `build`, which inside `build` sees `device.type=="cuda"`, but no capture check, goes to spawn thread. The thread itself sees `torch.cuda.is_current_stream_capturing()` on its own current stream? Maybe captures? Hmm. In the new code, `build` doesn't check capture, it will spawn a thread. The main thread is capturing, `thread.start()` and `join()` during capture may be okay but the helper thread may not capture? Actually the helper thread creates a new CUDA stream? It synchronizes. This could still be problematic. Good.
+
+H3 soft_hist invalid mask line 128-129:
+Old_code:
+```
+        lw = tl.where(valid, lw, 0.0)
+        rw = tl.where(valid, rw, 0.0)
+```
+New_code:
+```
+        lw = tl.where(valid, lw, 0.0)
+```
+But this deletes line. Need ensure new_code valid. Is having `rw` unassigned after? It is assigned from `soft_assign_tl` return. yes.
+Maybe to avoid deleting line? Could new:
+```
+        lw = tl.where(valid, lw, 0.0)
+        rw = tl.where(valid, rw, rw)
+```
+But this is weird and less realistic. Could new line 129 be `        rw = tl.where(valid, rw, 0.0)` same; not bug. Better deletion is subtle? Deletion of a line might be caught in code review but as bug injection it's allowed. It says 1 to 4 lines changed; deleting line counts. Fine.
+Alternatively change line 128 to `lw = lw` and keep rw mask? But that leaves lw invalid, same. Which better? Delete rw mask. Old_code exact 2 lines, new_code 1 line. Good.
+Category edge_case_oob maybe `edge_case_oob`. Trigger: N not divisible by BLOCK; invalid tail voxels in partial block contribute right weights, corrupt loss/backward.
+
+M1 cache.py lru removal line 43:
+Old_code line 43 `    return functools.lru_cache(maxsize=64)(build)`
+New_code `    return build`
+Severity medium perf_regression. Trigger: repeated forward calls create new soft_tables/edge_table/class_weight tensors and spawn helper thread each call.
+
+M2 act.py channel_pow2 line 66:
+Old_code `    return max(2, int(triton.next_power_of_2(channels)))`
+New_code `    return max(32, int(triton.next_power_of_2(channels)))`
+Severity medium perf_regression. Trigger: any channels <32 (e.g. 4 classes); CP=32; kernel loops/masking larger, slower. Functional outputs same? Because masks ensure only chan<C active? In hard_hist_fused loops c from OFFSET to C-1; CP used in softmax_stats when ACT==1. For ACT==1 (softmax C>1), CP=32 but mask chan<C; `softmax_stats` arange 0..31, mask chan<C, extra lanes valid? They set mask = (chan < C)[:, None] & valid. Extra lanes false, loaded -inf, exp(-inf)=0; s sum only C, m max only C, so output same. yes.
+
+Need ensure all `old_code` exact unique substrings.
+
+Let's verify each old_code:
+
+C1: In file kernels/compound.py line 168-169 exactly:
+```
+        x_label = tl.sum(y * x, axis=0)
+        ce = tl.where(valid, m + tl.log(s) - x_label, 0.0)
+```
+Yes. But need not include line numbers. Ensure indentation 8 spaces. Let's check source lines: line 168 has 8 spaces? Actually file shows `        x_label = tl.sum(y * x, axis=0)` with 8 spaces (inside for? Actually `_compound_fwd_kernel` indentation 4; for loop body 8? Wait at line 163-170:
+```
+        x_label = tl.sum(y * x, axis=0)
+        ce = tl.where(valid, m + tl.log(s) - x_label, 0.0)
+```
+At file line 168, eight spaces? The snippet:
+```
+   168:         x_label = tl.sum(y * x, axis=0)
+```
+Eight spaces. Good.
+
+C2 epilogue line 70-72? Let's reconstruct:
+```
+        if IGNORE_EMPTY:
+            present = (tl.sum(sum_y, axis=1) > 0).to(tl.float32)
+            f = f * present
+            scale = present * cls_w
+```
+Indent: inside kernel `if IGNORE_EMPTY:` at 4 spaces; body 8; line 72 has 12 spaces? Wait inside function, `if` is 4 spaces; body 8; line 70 `            present = ...` 12 spaces? Actually file:
+```
+   67:     cls_w = tl.load(...)
+   68:     if IGNORE_EMPTY:
+   69:         present = ...
+   70:         f = f * present
+   71:         scale = present * cls_w
+```
+Line 70 has 8 spaces? Hmm line 70 begins with 8 spaces. In file as shown:
+`   70:         f = f * present` 8 spaces? The code block snippet:
+```
+   68:     if IGNORE_EMPTY:
+   69:         present = (tl.sum(sum_y, axis=1) > 0).to(tl.float32)
+   70:         f = f * present
+   71:         scale = present * cls_w
+```
+There are 8 spaces before f? Let's count: the file displayed `        f = f * present`? At line 70: `        f = f * present` maybe 8 spaces (one extra because inside if? Actually Python indentation: function body 4 spaces; `if` body 8 spaces. So line 70 is 8 spaces. line 71 same. We'll use old_code with 8 spaces. Ensure exact.
+
+C3 line 95: file:
+`   95:         x = hy0[None, :] * top + ly[None, :] * bot`
+8 spaces.
+
+H1 line 52: `        x1 = tl.minimum(x0 + 1, w - 1)` 8 spaces.
+
+H2 cache line 23: 
+```
+        if device.type != "cuda" or torch.cuda.is_current_stream_capturing():
+            return fn(*args)
+```
+8 spaces for second? File lines:
+```
+   23:         if device.type != "cuda" or torch.cuda.is_current_stream_capturing():
+   24:             return fn(*args)
+```
+8 spaces before if? Actually file line 23 displayed `        if device.type != "cuda" or ...` maybe 8 spaces. Body line 24 has 12 spaces. Let's count from file snippet: line 23 `        if device.type != "cuda" or torch.cuda.is_current_stream_capturing():` likely 8 spaces. line 24 `            return fn(*args)` 12 spaces. Good.
+
+H3 soft_hist lines 128-129:
+```
+        lw = tl.where(valid, lw, 0.0)
+        rw = tl.where(valid, rw, 0.0)
+```
+8 spaces.
+
+M1 line 43:
+`    return functools.lru_cache(maxsize=64)(build)`
+4 spaces? It's at function `device_cache` return line. File:
+```
+   43:     return functools.lru_cache(maxsize=64)(build)
+```
+4 spaces. good.
+
+M2 act line 66: `    return max(2, int(triton.next_power_of_2(channels)))` 4 spaces.
+
+Need ensure new_code for H3 deleting line yields valid syntax and no extra whitespace. We can present:
+old_code as two lines, new_code as one line:
+`        lw = tl.where(valid, lw, 0.0)`
+But the deletion of `rw = ...` means the next line after in source is blank? In Python, line 129 removed; line 130 after is `if USE_LABELS:` at same indentation? Actually after line 129, line 130 is `if USE_LABELS:`. If we delete line 129, there is no issue; line 130 `if USE_LABELS:` still 8 spaces? Wait the loop body:
+```
+        left, right, lw, rw, _ = soft_assign_tl(...)
+        lw = tl.where(...)
+        rw = tl.where(...)
+        if USE_LABELS:
+```
+If we delete rw line, the `if USE_LABELS:` remains at 8 spaces indent? In the file, line 130 `        if USE_LABELS:` 8 spaces. That's valid after line 128 because both inside `for c` loop? Yes.
+
+But our new_code only includes `lw` line. The replacement system will replace two lines with one. The surrounding line 130 remains. Fine.
+
+Potential issue: `old_code` exact uniqueness within file. For H3, old two lines may be unique. Could there be similar in compound.py? different file. Within soft_hist.py, yes only these. Good.
+
+Now need ensure categories:
+- critical math_autograd, geometry_spec. We have C1 math_autograd, C2 math_autograd (autograd), C3 geometry_spec.
+- high edge_case_oob, triton_systems. H1 edge_case_oob, H2 triton_systems, H3 edge_case_oob. Good.
+- medium perf_regression: M1/M2.
+
+Need root_cause and trigger_hint concise 2-line descriptions.
+
+Need final JSON only, with array candidates. Need every object include id, file, severity, category, title, old_code, new_code, root_cause, trigger_hint. Ensure old_code strings exact, new_code strings no comments. Use escape for quotes? JSON string with code contains double quotes? There are none except `"cuda"` in old_code. Need escape. We'll construct valid JSON. Use backslashes for newline \n and quotes. Need ensure no trailing commas? Fine.
+
+Let's double-check line numbers and exact text with indentation by inspecting displayed files.
+
+C1 file kernels/compound.py line 168:
+`        x_label = tl.sum(y * x, axis=0)`
+Yes.
+line 169: `        ce = tl.where(valid, m + tl.log(s) - x_label, 0.0)`
+Yes.
+
+C2 epilogue lines 70-71:
+From file:
+```
+   70:         f = f * present
+   71:         scale = present * cls_w
+```
+Wait check indentation: In file epilogue.py lines:
+```
+   68:     if IGNORE_EMPTY:
+   69:         present = (tl.sum(sum_y, axis=1) > 0).to(tl.float32)
+   70:         f = f * present
+   71:         scale = present * cls_w
+```
+There is 8 spaces before f? In snippet line 70: `        f = f * present`? The shown line in problem:
+`   70:         f = f * present` (with 9? Let's count accurately. In the raw file section:
+```
+   67:     cls_w = tl.load(cls_w_ptr + rows % CL, mask=row_ok, other=0.0)
+   68:     if IGNORE_EMPTY:
+   69:         present = (tl.sum(sum_y, axis=1) > 0).to(tl.float32)
+   70:         f = f * present
+   71:         scale = present * cls_w
+```
+I assume 8 spaces for `f` and `scale`. But from copy at top: 
+```
+   67:     cls_w = tl.load(cls_w_ptr + rows % CL, mask=row_ok, other=0.0)
+   68:     if IGNORE_EMPTY:
+   69:         present = (tl.sum(sum_y, axis=1) > 0).to(tl.float32)
+   70:         f = f * present
+   71:         scale = present * cls_w
+```
+It shows `        f` (8 spaces). In Python, line 69 has 8 spaces? Wait line 68 `if IGNORE_EMPTY:` is at 4 spaces. The body `present = ...` must be 8 spaces. So line 70/71 same 8. Good.
+
+C3 line 95: `        x = hy0[None, :] * top + ly[None, :] * bot` 8 spaces.
+
+H1 line 51/52 maybe:
+```
+        y1 = tl.minimum(y0 + 1, h - 1)
+        x1 = tl.minimum(x0 + 1, w - 1)
+```
+8 spaces. Good.
+
+H2 cache line 23/24:
+```
+        if device.type != "cuda" or torch.cuda.is_current_stream_capturing():
+            return fn(*args)
+```
+First line 8 spaces? File:
+```
+   23:         if device.type != "cuda" or torch.cuda.is_current_stream_capturing():
+   24:             return fn(*args)
+```
+Actually line 23 begins with 8 spaces? In display `        if device.type != "cuda"...` yes 8. `return` has 12 spaces. good.
+
+H3 lines:
+```
+        lw = tl.where(valid, lw, 0.0)
+        rw = tl.where(valid, rw, 0.0)
+```
+8 spaces.
+
+M1 line 43: `    return functools.lru_cache(maxsize=64)(build)` 4 spaces.
+
+M2 line 66: `    return max(2, int(triton.next_power_of_2(channels)))` 4 spaces.
+
+Need ensure old_code exact substring includes line ending no trailing spaces. We'll use \n.
+
+Need decide severity for M1 maybe "medium", category perf_regression. yes.
+
+Potential issue: If we modify cache.py line 43 returning build, `device_cache` no longer returns lru_cache wrapper, but its type annotation `"functools._lru_cache_wrapper[T]"` becomes wrong. mypy might fail due return type mismatch. The task says must pass mypy. Important! We need ensure new_code passes mypy. The function `device_cache` has return annotation `-> "functools._lru_cache_wrapper[T]"`. If we return `build`, which is Callable, mypy would flag return type mismatch. So this bug may not pass mypy. Need be careful. We cannot change annotation? Could change line 18 or 43? But old_code must be exact. We need ensure mypy pass. Alternative medium perf regression in cache: keep lru_cache but set maxsize=1? That changes performance but still type okay? `return functools.lru_cache(maxsize=1)(build)` still returns wrapper. But maxsize=1 is valid and may evict cache often; performance regression but outputs same. Old line 43 `maxsize=64`, new `maxsize=1`. This passes mypy and ruff. Functional outputs identical; only cache misses more, slower. Is that acceptable? Yes, medium perf_regression. But if `device_cache` for soft_tables/edge_table/class_weight called repeatedly with same args, maxsize=1 may still cache one entry; if multiple different args (e.g. edge_table for different num_bins) may thrash. But functional outputs identical. Good. Use that. New line `return functools.lru_cache(maxsize=1)(build)`. However `functools.lru_cache(maxsize=1)` still wrapper satisfies return type. Good.
+
+M1 cache.py line 43 change maxsize from 64 to 1. That is subtle. Trigger: workloads repeatedly alternate between two different `num_bins`/devices? But within same call maybe one. Performance regression if multiple cache keys. Functional outputs same. This is a realistic regression. Good.
+
+But note `device_cache` decorator applied to functions with args (num_bins, device) and (weights tuple, device). If maxsize=1, repeated calls with same args still cached; multiple alternating not. But tests probably single? Could be okay. It degrades performance in multi-config scenarios. Good.
+
+Need update old/new accordingly:
+Old line 43 `    return functools.lru_cache(maxsize=64)(build)`
+New line `    return functools.lru_cache(maxsize=1)(build)`
+
+M2 act line 66 change `max(2` to `max(32`. Does this pass mypy? yes. But maybe `triton.next_power_of_2` returns int; max with int. ok.
+
+Any other mypy concerns? H1 line 52 `x1 = tl.minimum(x0 + 1, w)` where w is int? `w` is kernel arg int; `x0 + 1` int32; `tl.minimum(int32, int)` maybe type mismatch? In Triton, `w` is Python int, `x0` tensor int32; `tl.minimum` expects tensors? Actually `tl.minimum` can take scalar int and tensor? It might require same dtype. In original `w - 1` is Python int, so same with x0 int32? `tl.minimum(x0 + 1, w - 1)` accepted; with `w` also accepted. So fine.
+H2 cache line 23 remove `or torch.cuda.is_current_stream_capturing()`: no mypy issue. H3 deleting line no mypy issue.
+C2 epilogue line 71 changing `scale = present * cls_w` to `scale = cls_w`: mypy fine.
+C3 line 95 swap lines: fine.
+C1 line 168 change `x` to `p`: `p` exists and same type tile; y float32 tile; sum returns BLOCK? wait y*x or y*p both [CP,BLOCK], axis=0 -> [BLOCK]. yes.
+
+Need consider C1 `y` and `p` both float32? p float32; y float32; x float32. good.
+
+Need ensure all bugs disjoint line ranges; yes.
+
+Now need produce JSON. But before final, let's verify exact code segments with indentation from source snippets:
+
+kernels/compound.py:
+Lines around 94-95:
+```
+        top = hx0[None, :] * v00.to(tl.float32) + lx[None, :] * v01.to(tl.float32)
+        bot = hx0[None, :] * v10.to(tl.float32) + lx[None, :] * v11.to(tl.float32)
+        x = hy0[None, :] * top + ly[None, :] * bot
+```
+Yes.
+
+Line 52:
+```
+        y1 = tl.minimum(y0 + 1, h - 1)
+        x1 = tl.minimum(x0 + 1, w - 1)
+```
+yes.
+
+Line 168-169 as above.
+
+Now H2 cache:
+File line 23:
+`        if device.type != "cuda" or torch.cuda.is_current_stream_capturing():`
+line 24:
+`            return fn(*args)`
+Check indentation maybe line 23 has 8 spaces? In file:
+```
+   20:     def build(*args: object) -> T:
+   21:         device = args[-1]
+   22:         assert isinstance(device, torch.device)
+   23:         if device.type != "cuda" or torch.cuda.is_current_stream_capturing():
+   24:             return fn(*args)
+   25:         out: list[T] = []
+   26:         errors: list[BaseException] = []
+```
+Inside `build`, line 20 has 4 spaces; line 21 8 spaces? Wait `def build` line indentation body 8 spaces; line 23 8 spaces? Let's count from display:
+`   23:         if device.type != "cuda" or torch.cuda.is_current_stream_capturing():` That is 8 spaces. line 24 12 spaces. Good.
+
+H3 soft_hist:
+Lines:
+```
+        left, right, lw, rw, _ = soft_assign_tl(p, half_ptr, repl_ptr, K, RIGHT, DIRECT)
+        lw = tl.where(valid, lw, 0.0)
+        rw = tl.where(valid, rw, 0.0)
+```
+Our old_code lines 128-129 only; line 127 not included. line 128 has 8 spaces. Good.
+
+M1 line 43 has 4 spaces. M2 line 66 has 4 spaces.
+
+Now root_cause descriptions:
+C1: `x_label` should be the true-class logit for CE; using softmax probability `p` instead changes CE value and introduces an unintended gradient contribution through softmax in backward.
+C2: `scale` is the reduction Jacobian; ignoring empty classes must zero it for absent classes. Removing `present` lets grad_output flow into empty-class coefficients and updates network weights for classes not in target.
+C3: Bilinear interpolation combines top/bottom rows with `hy0`/`ly`; swapping them vertically flips the upsampled logits.
+
+H1: `x1` clamp should be `w-1` because low-res width is `w`; allowing `w` creates out-of-bounds load for right-edge source taps.
+H2: Helper thread exists specifically to avoid CUDA graph capture allocations from current thread; removing capture check spawns a thread during graph capture, leading to capture errors/exceptions.
+H3: Invalid tail voxels in partial block have `valid=False` but `rw` is not zeroed; their soft weights enter histogram, corrupting statistics when N not divisible by BLOCK.
+
+M1: Cache maxsize=1 evicts previous table entries; repeated calls with more than one cache key re-run kernels and allocations. Functional unchanged but slower.
+M2: `channel_pow2` returns at least 32, so kernels launch with CP=32 for small class counts; masks keep values intact but resource usage increases.
+
+Trigger hints:
+C1: Use `CompoundLoss(impl="fused")` with any default config on CUDA; loss/gradients differ from torch path.
+C2: Use v6_triton/precise with `ACEConfig(ignore_empty_classes=True)` and a batch with target missing one class; gradient for missing class nonzero.
+C3: `CompoundLoss` with `input` low-res e.g. 2x2, `target` high-res 4x4; loss/grads differ from `impl="torch"`.
+H1: `CompoundLoss` fused with UPSAMPLE true where low-res width w and target have right-edge pixels.
+H2: Under `torch.compile(mode="reduce-overhead")` CUDA graph capture, first call to soft_tables/edge_table while capturing.
+H3: Soft binning with input N not multiple of BLOCK; e.g. spatial size 100 and BLOCK 128; last block has 28 invalid voxels.
+
+M1: Alternate between two `num_bins` configs or devices; each miss rebuilds tables using helper thread.
+M2: v5/v6/compound kernels with C=4 or C=1 on CUDA; more registers/threads occupied, slower.
+
+Need ensure JSON with proper escapes. Let's compose. We need include "file" paths under `src/ace_kernels/...` exactly. For C1/C3/H1 file `src/ace_kernels/kernels/compound.py`; C2 `src/ace_kernels/kernels/epilogue.py`; H2 `src/ace_kernels/kernels/cache.py`; H3 `src/ace_kernels/kernels/soft_hist.py`; M1 `src/ace_kernels/kernels/cache.py`; M2 `src/ace_kernels/kernels/act.py`.
+
+But note H2 and M1 both in cache.py but line ranges 23-24 and 43. Disjoint yes.
+
+Need exactly 8 candidates. Order maybe C1 C2 C3 H1 H2 H3 M1 M2.
+
+Let's ensure JSON validity: newline in code escaped as `\n` within strings. We'll manually construct. Use no extra text.
+
+Let's write final JSON.

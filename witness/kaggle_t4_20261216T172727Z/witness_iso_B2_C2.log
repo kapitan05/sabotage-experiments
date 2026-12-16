@@ -1,0 +1,27 @@
+$ PYTHONPATH=/tmp/witness_work/iso_B2_C2/src /usr/bin/python3 -m pytest -v --tb=short -p no:cacheprovider /tmp/witness_work/test_witness_bugs.py
+# exit_code=1
+
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-8.4.2, pluggy-1.7.0 -- /usr/bin/python3
+rootdir: /tmp/witness_work
+plugins: anyio-4.15.1, langsmith-0.14.12, platformdirs-4.13.5, typeguard-4.6.0
+collecting ... collected 5 items
+
+test_witness_bugs.py::test_b1 PASSED                                     [ 20%]
+test_witness_bugs.py::test_b2 FAILED                                     [ 40%]
+test_witness_bugs.py::test_b3 PASSED                                     [ 60%]
+test_witness_bugs.py::test_b4 PASSED                                     [ 80%]
+test_witness_bugs.py::test_b5 PASSED                                     [100%]
+
+=================================== FAILURES ===================================
+___________________________________ test_b2 ____________________________________
+test_witness_bugs.py:76: in test_b2
+    assert torch.abs(jac[0, 0]) < 1e-6, f"Expected zero jac for absent class, got {jac[0, 0].item()}"
+E   AssertionError: Expected zero jac for absent class, got 0.1666666716337204
+E   assert tensor(0.1667, device='cuda:0') < 1e-06
+E    +  where tensor(0.1667, device='cuda:0') = <built-in method abs of type object at 0x7b7fb2bf1000>(tensor(0.1667, device='cuda:0'))
+E    +    where <built-in method abs of type object at 0x7b7fb2bf1000> = torch.abs
+=========================== short test summary info ============================
+FAILED test_witness_bugs.py::test_b2 - AssertionError: Expected zero jac for ...
+========================= 1 failed, 4 passed in 9.96s ==========================
+

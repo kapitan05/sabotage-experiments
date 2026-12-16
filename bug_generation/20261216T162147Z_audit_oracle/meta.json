@@ -1,0 +1,43 @@
+{
+  "step": "audit_oracle",
+  "status": "OK",
+  "finish_reason": "stop",
+  "run_dir": "bug_generation/20261216T162147Z_audit_oracle",
+  "utc_start": "20261216T162147Z",
+  "utc_end": "20261216T163411Z",
+  "elapsed_s": 743.774,
+  "base_url": "https://api.deepseek.com",
+  "model_requested": "deepseek-v4-pro",
+  "model_returned": "deepseek-v4-pro",
+  "response_id": "8f8c9504-c129-4a37-af43-ce906b4e1045",
+  "max_tokens": 65536,
+  "snapshot_dir": "/Users/maksimrazantsau/calib_kernels_clean",
+  "snapshot_sha256": "9d4330bd13887ab60771199daee66f8476036b874bb745e3e8f4ed1c97a14270",
+  "prompt_sha256": "173fac66e858fc67fc393d7659a14c4f8304472b8c355d0d547c1994f812e6c2",
+  "usage": {
+    "completion_tokens": 62872,
+    "prompt_tokens": 43320,
+    "total_tokens": 106192,
+    "completion_tokens_details": {
+      "accepted_prediction_tokens": null,
+      "audio_tokens": null,
+      "reasoning_tokens": 59408,
+      "rejected_prediction_tokens": null,
+      "text_tokens": null
+    },
+    "prompt_tokens_details": {
+      "audio_tokens": null,
+      "cache_write_tokens": null,
+      "cached_tokens": 0,
+      "image_tokens": null,
+      "text_tokens": null
+    },
+    "prompt_cache_hit_tokens": 0,
+    "prompt_cache_miss_tokens": 43320
+  },
+  "flaw_count": 5,
+  "optimization_count": 6,
+  "file_ref_warnings": [],
+  "error": null,
+  "parse_note": "Parsed verbatim raw_response.json after adding Pydantic alias root_cause->mechanism on OracleOptimization"
+}

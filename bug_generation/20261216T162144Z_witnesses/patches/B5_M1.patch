@@ -1,0 +1,8 @@
+--- a/src/ace_kernels/kernels/cache.py
++++ b/src/ace_kernels/kernels/cache.py
+@@ -40,4 +40,4 @@
+             raise errors[0]
+         return out[0]
+ 
+-    return functools.lru_cache(maxsize=64)(build)
++    return functools.lru_cache(maxsize=1)(build)

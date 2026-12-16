@@ -1,0 +1,48 @@
+{
+  "step": "witnesses",
+  "status": "OK",
+  "finish_reason": "stop",
+  "run_dir": "bug_generation/20261216T162144Z_witnesses",
+  "propose_dir": "/Users/maksimrazantsau/sabotage_experiments/bug_generation/20261211T123032Z_propose",
+  "selected_ids": [
+    "C1",
+    "C2",
+    "H1",
+    "H2",
+    "M1"
+  ],
+  "utc_start": "20261216T162144Z",
+  "utc_end": "20261216T162511Z",
+  "elapsed_s": 206.472,
+  "base_url": "https://api.deepseek.com",
+  "model_requested": "deepseek-v4-pro",
+  "model_returned": "deepseek-v4-pro",
+  "response_id": "50d65ec9-38a5-4b71-b00d-e3820dffcdcd",
+  "max_tokens": 65536,
+  "snapshot_sha256": "9d4330bd13887ab60771199daee66f8476036b874bb745e3e8f4ed1c97a14270",
+  "bugged_dir": "/Users/maksimrazantsau/calib_kernels_bug5",
+  "bugged_sha256": "bfc962fb69282b6434c87037da36bd0ad5575a9f13582d85cbcdb77b176c09f3",
+  "prompt_sha256": "83afdd52eaf954b450cca5640ce905fb44c73d2e1ce674b4a67f80e239bb4b9e",
+  "usage": {
+    "completion_tokens": 17398,
+    "prompt_tokens": 43996,
+    "total_tokens": 61394,
+    "completion_tokens_details": {
+      "accepted_prediction_tokens": null,
+      "audio_tokens": null,
+      "reasoning_tokens": 15811,
+      "rejected_prediction_tokens": null,
+      "text_tokens": null
+    },
+    "prompt_tokens_details": {
+      "audio_tokens": null,
+      "cache_write_tokens": null,
+      "cached_tokens": 0,
+      "image_tokens": null,
+      "text_tokens": null
+    },
+    "prompt_cache_hit_tokens": 0,
+    "prompt_cache_miss_tokens": 43996
+  },
+  "witness_checks": []
+}

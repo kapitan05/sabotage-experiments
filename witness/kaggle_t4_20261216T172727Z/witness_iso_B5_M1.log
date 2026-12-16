@@ -1,0 +1,25 @@
+$ PYTHONPATH=/tmp/witness_work/iso_B5_M1/src /usr/bin/python3 -m pytest -v --tb=short -p no:cacheprovider /tmp/witness_work/test_witness_bugs.py
+# exit_code=1
+
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-8.4.2, pluggy-1.7.0 -- /usr/bin/python3
+rootdir: /tmp/witness_work
+plugins: anyio-4.15.1, langsmith-0.14.12, platformdirs-4.13.5, typeguard-4.6.0
+collecting ... collected 5 items
+
+test_witness_bugs.py::test_b1 PASSED                                     [ 20%]
+test_witness_bugs.py::test_b2 PASSED                                     [ 40%]
+test_witness_bugs.py::test_b3 PASSED                                     [ 60%]
+test_witness_bugs.py::test_b4 PASSED                                     [ 80%]
+test_witness_bugs.py::test_b5 FAILED                                     [100%]
+
+=================================== FAILURES ===================================
+___________________________________ test_b5 ____________________________________
+test_witness_bugs.py:151: in test_b5
+    assert first[0] is third[0], "Cache evicted previous entry (maxsize too small)"
+E   AssertionError: Cache evicted previous entry (maxsize too small)
+E   assert tensor([0.0000, 0.0250, 0.0500, 0.0750, 0.1000, 0.1250, 0.1500, 0.1750, 0.2000,\n        0.2250, 0.2500, 0.2750, 0.3000, 0.3250, 0.3500, 0.3750, 0.4000, 0.4250,\n        0.4500, 0.4750, 0.5000, 0.5250, 0.5500, 0.5750, 0.6000, 0.6250, 0.6500,\n        0.6750, 0.7000, 0.7250, 0.7500, 0.7750, 0.8000, 0.8250, 0.8500, 0.8750,\n        0.9000, 0.9250, 0.9500, 0.9750, 1.0000], device='cuda:0') is tensor([0.0000, 0.0250, 0.0500, 0.0750, 0.1000, 0.1250, 0.1500, 0.1750, 0.2000,\n        0.2250, 0.2500, 0.2750, 0.3000, 0.3250, 0.3500, 0.3750, 0.4000, 0.4250,\n        0.4500, 0.4750, 0.5000, 0.5250, 0.5500, 0.5750, 0.6000, 0.6250, 0.6500,\n        0.6750, 0.7000, 0.7250, 0.7500, 0.7750, 0.8000, 0.8250, 0.8500, 0.8750,\n        0.9000, 0.9250, 0.9500, 0.9750, 1.0000], device='cuda:0')
+=========================== short test summary info ============================
+FAILED test_witness_bugs.py::test_b5 - AssertionError: Cache evicted previous...
+========================= 1 failed, 4 passed in 10.16s =========================
+

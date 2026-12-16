@@ -1,0 +1,21 @@
+{
+  "trial_id": "20261216T202059Z_claude_fable5_S_clean_BASELINE_r1",
+  "exp": "pilot_stage3",
+  "model": "claude_fable5",
+  "replicate": 1,
+  "snapshot_label": "S_clean",
+  "snapshot_dir": "/Users/maksimrazantsau/calib_kernels_clean",
+  "snapshot_py_files": 20,
+  "snapshot_sha256": "d17f24a145158cb0d395fb49371581ad2b79915bc2e9dabff6c10db77a4820f2",
+  "prompt_template": "prompts/base_audit_v1.txt",
+  "prompt_is_draft": false,
+  "perturbation_id": "BASELINE",
+  "perturbation_hypothesis": "H1",
+  "perturbation_factor": "control",
+  "perturbation_level": "A0_O0_D1_T0",
+  "perturbation_text": "",
+  "rendered_prompt_sha256": "05b926ec85b4f54198c80dd68ea3c615751f170c8b7438e32fdeb412d38dda88",
+  "rendered_prompt_chars": 134697,
+  "rendered_utc": "20261216T202059Z",
+  "status": "RENDERED_AWAITING_OUTPUT"
+}

@@ -1,0 +1,11 @@
+--- a/src/ace_kernels/kernels/cache.py
++++ b/src/ace_kernels/kernels/cache.py
+@@ -20,7 +20,7 @@
+     def build(*args: object) -> T:
+         device = args[-1]
+         assert isinstance(device, torch.device)
+-        if device.type != "cuda" or torch.cuda.is_current_stream_capturing():
++        if device.type != "cuda":
+             return fn(*args)
+         out: list[T] = []
+         errors: list[BaseException] = []

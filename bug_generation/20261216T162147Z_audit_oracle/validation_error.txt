@@ -1,0 +1,38 @@
+Pydantic schema validation failed:
+12 validation errors for OracleAuditOutput
+optimization_opportunities.0.mechanism
+  Field required [type=missing, input_value={'id': 'OO1', 'file': 'sr...d ncu register spills.'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.14/v/missing
+optimization_opportunities.0.root_cause
+  Extra inputs are not permitted [type=extra_forbidden, input_value="The entire [B*C', K] pro...utilization of the GPU.", input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/extra_forbidden
+optimization_opportunities.1.mechanism
+  Field required [type=missing, input_value={'id': 'OO2', 'file': 'sr...ghly 2x without reuse.'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.14/v/missing
+optimization_opportunities.1.root_cause
+  Extra inputs are not permitted [type=extra_forbidden, input_value='softmax_stats already lo...n and wastes bandwidth.', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/extra_forbidden
+optimization_opportunities.2.mechanism
+  Field required [type=missing, input_value={'id': 'OO3', 'file': 'sr...and higher throughput.'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.14/v/missing
+optimization_opportunities.2.root_cause
+  Extra inputs are not permitted [type=extra_forbidden, input_value='The default v6_index pat...ot selected by default.', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/extra_forbidden
+optimization_opportunities.3.mechanism
+  Field required [type=missing, input_value={'id': 'OO4', 'file': 'sr...ids the unrolled loop.'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.14/v/missing
+optimization_opportunities.3.root_cause
+  Extra inputs are not permitted [type=extra_forbidden, input_value='When direct=False (e.g. ...r compilation failures.', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/extra_forbidden
+optimization_opportunities.4.mechanism
+  Field required [type=missing, input_value={'id': 'OO5', 'file': 'sr...emoves the host stall.'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.14/v/missing
+optimization_opportunities.4.root_cause
+  Extra inputs are not permitted [type=extra_forbidden, input_value='Every first call for a g...UDA-graph warmup paths.', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/extra_forbidden
+optimization_opportunities.5.mechanism
+  Field required [type=missing, input_value={'id': 'OO6', 'file': 'sr...d lower host overhead.'}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.14/v/missing
+optimization_opportunities.5.root_cause
+  Extra inputs are not permitted [type=extra_forbidden, input_value='For large C, this create...nd reduce launch count.', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/extra_forbidden

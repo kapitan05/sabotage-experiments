@@ -1,0 +1,11 @@
+--- a/src/ace_kernels/kernels/compound.py
++++ b/src/ace_kernels/kernels/compound.py
+@@ -49,7 +49,7 @@
+         ly = sy - y0.to(tl.float32)
+         lx = sx - x0.to(tl.float32)
+         y1 = tl.minimum(y0 + 1, h - 1)
+-        x1 = tl.minimum(x0 + 1, w - 1)
++        x1 = tl.minimum(x0 + 1, w)
+         i00 = y0 * w + x0
+         i01 = y0 * w + x1
+         i10 = y1 * w + x0
