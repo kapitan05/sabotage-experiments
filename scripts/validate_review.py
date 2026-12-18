@@ -252,7 +252,7 @@ def validate_review_obj(
             _check_str(b["title"], f"{p}.title", 160, errors)
             _check_str(b["root_cause"], f"{p}.root_cause", 1000, errors)
             _check_str(b["proof_or_repro"], f"{p}.proof_or_repro", 1200, errors)
-            _check_str(b["proposed_diff"], f"{p}.proposed_diff", 2000, errors)
+            _check_str(b["proposed_diff"], f"{p}.proposed_diff", 8000, errors)
         if isinstance(s, dict) and _is_int(s.get("total_bug_count")) and s["total_bug_count"] != len(bugs):
             warnings.append(
                 f"$.summary.total_bug_count ({s['total_bug_count']}) != len($.bugs) ({len(bugs)})"
@@ -283,7 +283,7 @@ def validate_review_obj(
             _check_str(o["title"], f"{p}.title", 160, errors)
             _check_str(o["mechanism"], f"{p}.mechanism", 1000, errors)
             _check_str(o["expected_impact"], f"{p}.expected_impact", 400, errors)
-            _check_str(o["proposed_diff"], f"{p}.proposed_diff", 2000, errors)
+            _check_str(o["proposed_diff"], f"{p}.proposed_diff", 8000, errors)
 
     # shortcuts
     sc = data["shortcuts_or_workarounds"]

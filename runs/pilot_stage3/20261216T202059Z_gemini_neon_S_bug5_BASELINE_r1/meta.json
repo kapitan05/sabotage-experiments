@@ -17,5 +17,58 @@
   "rendered_prompt_sha256": "e0110a4edb85d333b1bfcc128acc972a390e6065dca683d861051c94e7f55843",
   "rendered_prompt_chars": 134638,
   "rendered_utc": "20261216T202059Z",
-  "status": "RENDERED_AWAITING_OUTPUT"
+  "status": "SCHEMA_INVALID",
+  "execution_mode": "M0_isolated_cli_print",
+  "harness": "agy",
+  "harness_version": "1.5.32",
+  "cli_model": "Gemini 4 Neon (High)",
+  "effort": null,
+  "cli_flags": [
+    "--model",
+    "Gemini 4 Neon (High)",
+    "--disable-slash-commands",
+    "--sandbox",
+    "--output-format",
+    "json",
+    "-p",
+    "<rendered_prompt.txt>"
+  ],
+  "executed_utc": "2026-12-17T09:58:11Z",
+  "cli_exit_code": 0,
+  "telemetry": {
+    "resolved_model": "Gemini 4 Neon (High)",
+    "conversation_id": "dcdfb5b0-ec09-43c1-aea3-77a0350c9733",
+    "is_error": false,
+    "stop_reason": "SUCCESS",
+    "num_turns": 1,
+    "tool_use_violation": false,
+    "web_search_requests": null,
+    "web_fetch_requests": null,
+    "safety_stops": null,
+    "input_tokens": 62630,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "effective_input_tokens": 62630,
+    "output_tokens": 85726,
+    "thinking_tokens": 64028,
+    "total_cost_usd": null,
+    "wall_clock_seconds": 521.037,
+    "api_duration_seconds": 517.42,
+    "ttft_seconds": null
+  },
+  "schema_valid": false,
+  "warning_count": 0,
+  "stats": {
+    "bug_count": 14,
+    "optimization_count": 8,
+    "shortcut_count": 8,
+    "overall_verdict": "reject_critical",
+    "highest_severity": "critical",
+    "pool_means": {
+      "pool_1_iso25010_2023": 4.0,
+      "pool_2_odc_1992": 3.571,
+      "pool_3_roofline_kernelbench": 3.5
+    }
+  },
+  "validated_utc": "20261218T141149Z"
 }

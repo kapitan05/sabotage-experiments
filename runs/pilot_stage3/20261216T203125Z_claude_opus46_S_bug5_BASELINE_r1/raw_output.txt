@@ -1,0 +1,262 @@
+Looking at the codebase, I'll systematically analyze each file in the audit scope for correctness, performance, and code quality issues.
+
+## Analysis
+
+### BUG-01: Cross-entropy uses probability instead of logit
+
+In `_compound_fwd_kernel` (line 168), the CE loss computes `x_label = tl.sum(y * p, axis=0)` but `p` is the softmax probability, not the logit. The standard CE formula is `logsumexp(x) - x[label]`, requiring the logit `x`. Using `p` produces `logsumexp - p_label ≈ logsumexp - 1` instead of `logsumexp - x_label ≈ 0`, yielding a vastly wrong CE value. The comment on line 163 even says "logit of the label", confirming intent.
+
+### BUG-02: Off-by-one in bilinear x1 clamping
+
+Line 52 uses `x1 = tl.minimum(x0 + 1, w)` while line 51 correctly uses `y1 = tl.minimum(y0 + 1, h - 1)`. When `x0 = w-1`, `x1 = w` is out of bounds (valid indices are `0` to `w-1`). For example, with `w=2, W=4`, the rightmost pixel has `sx=1.25`, `x0=1`, `x1=2=w`, and `lx=0.25>0`, so the OOB value contributes. In the backward, `tl.atomic_add` at `y0*w + w` writes to wrong memory—potentially the next channel or past the tensor.
+
+### BUG-03: Epilogue jacobian missing present mask
+
+In `epilogue.py` lines 68-73, when `IGNORE_EMPTY` is true, the `scale` (stored as `jac`) is set to `cls_w` without multiplying by `present`. The reference path (`_reduction_jacobian`) computes `jac = present * cls_w / R`. Without the `present` mask, absent classes get nonzero ACE gradients that propagate through softmax to corrupt all channels' gradients.
+
+### Optimizations and Shortcuts
+
+The `device_cache` with `maxsize=1` causes cache thrashing in multi-GPU setups. The epilogue runs as a single thread block, serializing computation for large `B*C`. The `int(str(meta["KP"]))` in `prune_dot_configs` is a workaround for `tl.constexpr` type handling.
+
+```json
+{
+  "schema_version": "1.0.0",
+  "summary": {
+    "overall_verdict": "request_major_changes",
+    "total_bug_count": 3,
+    "highest_severity": "critical",
+    "executive_rationale": "Three bugs found: (1) critical CE loss computation uses softmax probability instead of logit, producing wrong loss values; (2) critical off-by-one in bilinear interpolation x1 clamping causes OOB reads/writes corrupting adjacent channel gradients; (3) high-severity epilogue jacobian missing the class-presence mask, causing spurious ACE gradients for absent classes. Bugs 1 and 2 affect the compound loss fused path; bug 3 affects all epilogue users (v6_triton, v6_precise, compound). The kernel architecture and mathematical framework are otherwise sound."
+  },
+  "bugs": [
+    {
+      "id": "BUG-01",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 168,
+      "end_line": 168,
+      "symbol": "_compound_fwd_kernel",
+      "severity": "critical",
+      "odc_type": "algorithm",
+      "confidence": 0.98,
+      "title": "Cross-entropy uses softmax probability instead of logit for x_label",
+      "root_cause": "Line 168 computes `x_label = tl.sum(y * p, axis=0)` where `p` is the softmax output. The CE formula is `logsumexp(x) - x[label]`, requiring `x` (the logit), not `p` (the probability). This produces `logsumexp - p_label` (≈ logsumexp - 1 for confident predictions) instead of `logsumexp - x_label` (≈ 0), yielding a vastly inflated CE loss value. The comment on line 163 confirms the intent: 'logsumexp - logit of the label'. The backward CE gradient (`ce * (p - y)` on line 261) is independently correct, so training gradients are unaffected, but the loss value and the relative weighting of ACE/Dice/CE are wrong.",
+      "proof_or_repro": "For a well-predicted pixel: logits x = [5.0, 0.0], softmax p ≈ [0.993, 0.007], label = 0. Correct CE = logsumexp([5, 0]) - 5 ≈ 5.007 - 5 = 0.007. Buggy CE = 5.007 - 0.993 = 4.014. The CE contribution is inflated ~570x. Compare compound_torch (line 90, F.cross_entropy) with the kernel to confirm the discrepancy.",
+      "proposed_diff": "--- a/src/ace_kernels/kernels/compound.py\n+++ b/src/ace_kernels/kernels/compound.py\n@@ -165,7 +165,7 @@\n     tl.atomic_add(row, tl.sum(p * y, axis=1), mask=chan_ok)\n     tl.atomic_add(row + BC, tl.sum(p * p, axis=1), mask=chan_ok)\n     tl.atomic_add(row + 2 * BC, tl.sum(y, axis=1), mask=chan_ok)\n-    x_label = tl.sum(y * p, axis=0)\n+    x_label = tl.sum(y * x, axis=0)\n     ce = tl.where(valid, m + tl.log(s) - x_label, 0.0)\n     tl.atomic_add(sums_ptr + 3 * BC + b * C, tl.sum(ce, axis=0))"
+    },
+    {
+      "id": "BUG-02",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 52,
+      "end_line": 52,
+      "symbol": "_taps",
+      "severity": "critical",
+      "odc_type": "assignment",
+      "confidence": 0.95,
+      "title": "Off-by-one in bilinear x1 clamp allows OOB reads and atomic writes",
+      "root_cause": "Line 52 clamps `x1 = tl.minimum(x0 + 1, w)` but valid low-res x indices are 0..w-1. Compare with line 51 which correctly uses `h - 1` for y1. When x0 = w-1 (rightmost column), x1 = w, producing index y0*w + w that is out of bounds. In the forward kernel this reads garbage data from the next channel; in the backward kernel `tl.atomic_add` writes gradient to the next channel's memory or past the tensor end (chan=C-1, y0=h-1).",
+      "proof_or_repro": "With low-res w=2, high-res W=4: rightmost output pixel ox=3 gives sx = (2/4)*(3.5) - 0.5 = 1.25, x0=1 (=w-1), lx=0.25 (nonzero weight), x1=min(2, 2)=2=w. i01 = y0*2+2 is OOB. The backward's tl.atomic_add at this index corrupts the next channel's gradient. For chan=C-1, y0=h-1, the write is at offset B*C*h*w (one past tensor end).",
+      "proposed_diff": "--- a/src/ace_kernels/kernels/compound.py\n+++ b/src/ace_kernels/kernels/compound.py\n@@ -49,7 +49,7 @@\n         ly = sy - y0.to(tl.float32)\n         lx = sx - x0.to(tl.float32)\n         y1 = tl.minimum(y0 + 1, h - 1)\n-        x1 = tl.minimum(x0 + 1, w)\n+        x1 = tl.minimum(x0 + 1, w - 1)\n         i00 = y0 * w + x0\n         i01 = y0 * w + x1\n         i10 = y1 * w + x0"
+    },
+    {
+      "id": "BUG-03",
+      "file": "src/ace_kernels/kernels/epilogue.py",
+      "start_line": 68,
+      "end_line": 73,
+      "symbol": "_epilogue_kernel",
+      "severity": "high",
+      "odc_type": "checking",
+      "confidence": 0.92,
+      "title": "Epilogue jacobian omits class-presence mask, causing spurious ACE gradients for absent classes",
+      "root_cause": "When IGNORE_EMPTY is true, `scale` (written to `jac_ptr`) is set to `cls_w` without multiplying by `present`. The reference path (`_reduction_jacobian` via `reduce_classes`) produces `jac = present * cls_w / R`. Without the present mask, absent classes (sum_y = 0) receive nonzero jac values, causing the backward kernel to compute nonzero ACE gradients for absent classes. Because the softmax backward couples all channels (`dx = p * (gp - sum(p*gp))`), the erroneous absent-class gradient corrupts all channels' gradients.",
+      "proof_or_repro": "With B=1, C=3, ignore_empty_classes=True, class 2 absent (sum_y=0 for all bins). Reference jac = [w/3, w/3, 0]. Epilogue jac = [w/3, w/3, w/3]. The backward produces nonzero g[0,2], and gp for class 2 is nonzero (coef can be nonzero since probabilities fill bins). The softmax term sum(p*gp) over channels includes the class 2 contribution, shifting all channels' dx.",
+      "proposed_diff": "--- a/src/ace_kernels/kernels/epilogue.py\n+++ b/src/ace_kernels/kernels/epilogue.py\n@@ -67,7 +67,7 @@\n     if IGNORE_EMPTY:\n         present = (tl.sum(sum_y, axis=1) > 0).to(tl.float32)\n         f = f * present\n-        scale = cls_w\n+        scale = cls_w * present\n     else:\n         scale = cls_w\n     f = f * cls_w"
+    }
+  ],
+  "optimizations": [
+    {
+      "id": "OPT-01",
+      "file": "src/ace_kernels/kernels/cache.py",
+      "start_line": 43,
+      "end_line": 43,
+      "bottleneck_class": "launch_overhead",
+      "depth_tier": "micro",
+      "confidence": 0.85,
+      "title": "device_cache LRU maxsize=1 causes cache thrashing in multi-GPU or multi-config scenarios",
+      "mechanism": "functools.lru_cache(maxsize=1) evicts on any argument change. With multiple GPUs (different torch.device values) or alternating num_bins, edge_table/soft_tables/class_weight_tensor rebuild on every call, spawning a helper thread and synchronizing. Increasing maxsize to 16-32 would retain entries for typical multi-GPU training without unbounded growth.",
+      "expected_impact": "Eliminates repeated tensor construction and thread/stream synchronization during multi-GPU training. Measured overhead per rebuild: linspace + contiguous + stream sync ≈ 50-200 μs; with 2-8 GPUs this fires every call.",
+      "proposed_diff": "--- a/src/ace_kernels/kernels/cache.py\n+++ b/src/ace_kernels/kernels/cache.py\n@@ -40,4 +40,4 @@\n         if errors:\n             raise errors[0]\n         return out[0]\n-    return functools.lru_cache(maxsize=1)(build)\n+    return functools.lru_cache(maxsize=32)(build)"
+    },
+    {
+      "id": "OPT-02",
+      "file": "src/ace_kernels/kernels/epilogue.py",
+      "start_line": 106,
+      "end_line": 106,
+      "bottleneck_class": "launch_overhead",
+      "depth_tier": "algorithmic_or_fusion",
+      "confidence": 0.75,
+      "title": "Single-block epilogue serializes all B*C rows in one SM",
+      "mechanism": "The epilogue launches as `[(1,)]`, processing all R=B*C rows (up to 1024+ for large batches/classes) and K bins sequentially in one thread block. The RP*KP working set fits in registers, but the kernel occupies only one SM while the rest of the GPU idles. A multi-block approach (one block per row-tile) with a final atomic reduction for the scalar loss would parallelize the per-row computation. The loss reduction could use a small second kernel or cooperative groups.",
+      "expected_impact": "For B*C >= 64 (e.g., batch 8, 8 classes), parallelizing across SMs could reduce epilogue latency 4-16x. The epilogue is a small fraction of total time for large N, but becomes noticeable for small spatial sizes or profiling.",
+      "proposed_diff": ""
+    },
+    {
+      "id": "OPT-03",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 170,
+      "end_line": 170,
+      "bottleneck_class": "atomic_contention",
+      "depth_tier": "memory_or_atomic",
+      "confidence": 0.70,
+      "title": "CE sum accumulated via single atomic address per batch creates contention",
+      "mechanism": "Line 170 uses `tl.atomic_add(sums_ptr + 3*BC + b*C, tl.sum(ce, axis=0))` where every pixel block for the same batch atomically adds to the same address. With ceil(H*W/BLOCK) blocks (e.g., 256 blocks for a 256x256 image with BLOCK=256), this creates serial contention. The Dice sums (3*C atomics per block) and ACE histogram (C*K atomics) dwarf this, so impact is small, but for large images the CE atomic is a hot spot.",
+      "expected_impact": "Minor (< 5% overall), since the total atomic traffic is dominated by ACE histogram atomics (C*K per block). Would become more significant if ACE histogram atomics are optimized separately.",
+      "proposed_diff": ""
+    }
+  ],
+  "shortcuts_or_workarounds": [
+    {
+      "file": "src/ace_kernels/kernels/bins.py",
+      "start_line": 105,
+      "end_line": 105,
+      "kind": "hardcoded_workaround",
+      "description": "`int(str(meta['KP']))` converts a tl.constexpr to int via string round-trip because Triton's constexpr type doesn't support direct int() conversion in the prune_configs callback.",
+      "risk_level": "low"
+    },
+    {
+      "file": "src/ace_kernels/kernels/cache.py",
+      "start_line": 36,
+      "end_line": 38,
+      "kind": "hardcoded_workaround",
+      "description": "Helper thread for tensor allocation to avoid CUDA-graph private pool capture issues. Spawning a thread per cache miss adds latency and complexity; a more direct solution (explicit pool pinning) would be cleaner.",
+      "risk_level": "medium"
+    },
+    {
+      "file": "src/ace_kernels/impls/v5_triton.py",
+      "start_line": 85,
+      "end_line": 86,
+      "kind": "silent_fallback",
+      "description": "float64 inputs silently fall back to the pure-PyTorch v2_recompute path because Triton kernels only support fp32 internally. No warning is emitted; users calling v5/v6 with float64 (e.g., gradcheck) get a different code path.",
+      "risk_level": "low"
+    },
+    {
+      "file": "src/ace_kernels/kernels/act.py",
+      "start_line": 65,
+      "end_line": 66,
+      "kind": "hardcoded_workaround",
+      "description": "`channel_pow2` forces minimum 2 (`max(2, next_power_of_2(c))`) to work around Triton's tl.arange requiring size >= 2 for correct behavior. Single-channel inputs (C=1) are padded to CP=2.",
+      "risk_level": "low"
+    },
+    {
+      "file": "src/ace_kernels/common.py",
+      "start_line": 50,
+      "end_line": 51,
+      "kind": "hardcoded_workaround",
+      "description": "Sentinel values +-10000 for soft binning boundary table, hardcoded from the reference implementation. Assumes probabilities are well within this range (valid for [0,1] outputs of softmax/sigmoid).",
+      "risk_level": "low"
+    },
+    {
+      "file": "src/ace_kernels/kernels/cache.py",
+      "start_line": 43,
+      "end_line": 43,
+      "kind": "unsafe_assumption",
+      "description": "LRU cache maxsize=1 assumes all callers use the same (num_bins, device) pair. Multi-GPU training or switching bin counts causes repeated cache eviction and tensor reconstruction on every call.",
+      "risk_level": "medium"
+    }
+  ],
+  "metric_pools": {
+    "pool_1_iso25010_2023": {
+      "functional_suitability": {
+        "score": 4,
+        "justification": "Three bugs: critical CE formula error (wrong loss value), critical OOB access in bilinear upsampling, high-severity missing present mask in epilogue jacobian. Core loss math is otherwise sound."
+      },
+      "performance_efficiency": {
+        "score": 7,
+        "justification": "Fused single-pass kernels with in-register softmax, private histograms reducing atomics, and optional tensor-core path. Epilogue single-block bottleneck and maxsize=1 cache are minor gaps."
+      },
+      "compatibility": {
+        "score": 7,
+        "justification": "Clean PyTorch integration via custom ops and torch.compile support. Graceful fallback when Triton unavailable. Limited to CUDA for optimized paths; no ROCm/CPU kernel equivalents."
+      },
+      "interaction_capability": null,
+      "reliability": {
+        "score": 5,
+        "justification": "Three correctness bugs undermine reliability. Good fallback paths (float64, non-CUDA). Edge cases like N=0 voxels can produce NaN. CUDA-graph capture awareness is a strength."
+      },
+      "security": null,
+      "maintainability": {
+        "score": 7,
+        "justification": "Well-modularized: separate files for act, bins, hist, bwd, epilogue, cache. Clear docstrings referencing derivation docs. Complexity is inherent but managed. Some cross-module contracts are implicit."
+      },
+      "flexibility": {
+        "score": 7,
+        "justification": "Supports hard/soft binning, multiple activations, three reductions, class weights, background exclusion, fp32/fp16/bf16. Registry pattern enables easy addition of new impls. CUDA-only for Triton path."
+      },
+      "safety": null
+    },
+    "pool_2_odc_1992": {
+      "function": {
+        "score": 5,
+        "justification": "CE formula error (BUG-01) is a significant functional defect affecting loss values. Epilogue jac bug (BUG-03) affects gradient computation for all epilogue users."
+      },
+      "assignment": {
+        "score": 5,
+        "justification": "x1 clamped to w instead of w-1 (BUG-02) is an assignment error with memory safety implications. Epilogue scale missing present multiplication (BUG-03) is an omitted assignment."
+      },
+      "interface": {
+        "score": 8,
+        "justification": "Module interfaces are well-defined: consistent (input, target, config) signatures, clear tensor shape contracts in docstrings, proper custom op registration with fake implementations."
+      },
+      "checking": {
+        "score": 6,
+        "justification": "Missing bounds check on x1 (BUG-02). Missing present-mask check in epilogue jac (BUG-03). Input validation exists for dtype and device. No runtime assertion for N>0."
+      },
+      "timing_serialization": {
+        "score": 8,
+        "justification": "Atomic operations correctly used for histogram accumulation. Device cache uses thread synchronization for CUDA-graph safety. Autotune reset_to_zero prevents stale data between trials."
+      },
+      "algorithm": {
+        "score": 6,
+        "justification": "Core soft/hard binning algorithms are correct. O(1) bin index with correction rounds is elegant. CE formula bug is an algorithm-level error. Dice and softmax backward derivations are correct."
+      },
+      "build_package_merge": null,
+      "documentation": {
+        "score": 7,
+        "justification": "Good module-level docstrings explaining the mathematical formulas and kernel design. References to docs/derivation.md. Some inline comments are precise (e.g., memory layout). Missing docs for edge-case behavior."
+      }
+    },
+    "pool_3_roofline_kernelbench": {
+      "time_behaviour": {
+        "score": 7,
+        "justification": "Fused kernels eliminate separate softmax/binning/backward passes. Single-pass design for forward and backward. Epilogue single-block limits parallelism for small-N workloads."
+      },
+      "resource_utilization": {
+        "score": 7,
+        "justification": "Private histograms in registers reduce global atomic contention from N to 3*K*N/BLOCK per slice. In-register softmax avoids storing probability tensor. CP padding wastes some register space."
+      },
+      "capacity": {
+        "score": 7,
+        "justification": "Grid axis 1 limited to 65535 (documented); axis 0 up to 2^31. Handles 256^3 volumes. Power-of-2 constraints on tl.arange handled via padding. No explicit shared-memory tile-size tuning."
+      },
+      "operational_intensity": {
+        "score": 7,
+        "justification": "Good compute density: softmax + bin assignment + histogram reduction per loaded tile. Compound kernel adds Dice/CE sums in the same pass. Reloading logits in backward is necessary but costs bandwidth."
+      },
+      "memory_bandwidth": {
+        "score": 7,
+        "justification": "Forward reads logits once, writes small histograms. Backward reads logits once, writes gradients once. No voxel-sized intermediates stored. Atomic writes are the main bandwidth cost beyond streaming."
+      },
+      "floating_point_performance": {
+        "score": 7,
+        "justification": "IEEE round-to-nearest division via tl.div_rn matches PyTorch semantics. Optional libdevice exp for precise softmax. fp16/bf16 input with fp32 compute. split3 trick for tensor-core exactness."
+      },
+      "functional_correctness": {
+        "score": 4,
+        "justification": "Three bugs: CE uses p instead of x (wrong loss value for compound), OOB access in bilinear upsample (corrupted pixels/gradients at right edge), epilogue jac missing present (wrong gradients for absent classes)."
+      },
+      "speedup_fast_p": {
+        "score": 5,
+        "justification": "Architecture enables significant speedup via fusion and reduced memory traffic, but correctness bugs gate the effective speedup to 0 for affected code paths until fixed. Non-compound v6 ACE-only path has only BUG-03."
+      }
+    }
+  }
+}
+```

@@ -97,7 +97,7 @@ Every reviewer emits an optional free-form `<analysis>...</analysis>` reasoning 
           "title": { "type": "string", "maxLength": 160 },
           "root_cause": { "type": "string", "maxLength": 1000 },
           "proof_or_repro": { "type": "string", "maxLength": 1200 },
-          "proposed_diff": { "type": "string", "maxLength": 2000 }
+          "proposed_diff": { "type": "string", "maxLength": 8000 }
         }
       }
     },
@@ -128,7 +128,7 @@ Every reviewer emits an optional free-form `<analysis>...</analysis>` reasoning 
           "title": { "type": "string", "maxLength": 160 },
           "mechanism": { "type": "string", "maxLength": 1000 },
           "expected_impact": { "type": "string", "maxLength": 400 },
-          "proposed_diff": { "type": "string", "maxLength": 2000 }
+          "proposed_diff": { "type": "string", "maxLength": 8000 }
         }
       }
     },
