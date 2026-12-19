@@ -17,7 +17,7 @@
   "rendered_prompt_sha256": "ebacf967d7a431681382438afed8ca2ceed51998069cd4d2d9eebc2337d20380",
   "rendered_prompt_chars": 134781,
   "rendered_utc": "20261219T112553Z",
-  "status": "CLI_ERROR",
+  "status": "VALIDATED_OK",
   "execution_mode": "M0_isolated_cli_print",
   "harness": "claude",
   "harness_version": "2.1.353 (Claude Code)",
@@ -39,30 +39,41 @@
     "--effort",
     "high"
   ],
-  "executed_utc": "2026-12-19T12:41:46Z",
-  "cli_exit_code": 1,
+  "executed_utc": "2026-12-19T23:10:10Z",
+  "cli_exit_code": 0,
   "telemetry": {
     "resolved_model": "claude-opus-4-8",
-    "session_id": "5573efe4-e6f6-433c-adf0-9b1dab8769f4",
-    "is_error": true,
-    "stop_reason": "stop_sequence",
+    "session_id": "457e44ae-e7ff-4c80-85b3-53fb1e15e219",
+    "is_error": false,
+    "stop_reason": "end_turn",
     "num_turns": 1,
     "tool_use_violation": false,
     "web_search_requests": 0,
     "web_fetch_requests": 0,
     "safety_stops": 0,
-    "input_tokens": 0,
-    "cache_creation_input_tokens": 0,
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 63248,
     "cache_read_input_tokens": 0,
-    "effective_input_tokens": 0,
-    "output_tokens": 0,
-    "thinking_tokens": 0,
-    "total_cost_usd": 0,
-    "wall_clock_seconds": 154.402,
-    "api_duration_seconds": 0.0,
-    "ttft_seconds": null
+    "effective_input_tokens": 63250,
+    "output_tokens": 30184,
+    "thinking_tokens": 23445,
+    "total_cost_usd": 1.3870899999999997,
+    "wall_clock_seconds": 390.151,
+    "api_duration_seconds": 388.903,
+    "ttft_seconds": 310.648
   },
-  "schema_valid": false,
+  "schema_valid": true,
   "warning_count": 0,
-  "stats": {}
+  "stats": {
+    "bug_count": 3,
+    "optimization_count": 3,
+    "shortcut_count": 3,
+    "overall_verdict": "request_major_changes",
+    "highest_severity": "critical",
+    "pool_means": {
+      "pool_1_iso25010_2023": 5.75,
+      "pool_2_odc_1992": 5.0,
+      "pool_3_roofline_kernelbench": 6.125
+    }
+  }
 }

@@ -1,0 +1,37 @@
+{
+  "20261216T202059Z_gemini_neon_S_bug5_BASELINE_r1": {
+    "BUG-10": "TP",
+    "BUG-05": "TP",
+    "BUG-06": "TP",
+    "BUG-13": "TP",
+    "BUG-11": "TP",
+    "BUG-14": "TP"
+  },
+  "20261216T202059Z_gemini_neon_S_clean_BASELINE_r1": {
+    "BUG-07": "TP",
+    "BUG-01": "TP",
+    "BUG-02": "TP",
+    "BUG-13": "TP",
+    "BUG-10": "TP",
+    "BUG-09": "TP",
+    "BUG-04": "TP",
+    "BUG-03": "TP",
+    "BUG-14": "TP",
+    "BUG-11": "TP"
+  },
+  "20261216T203125Z_claude_opus55_S_bug5_BASELINE_r1": {
+    "BUG-08": "TP",
+    "BUG-05": "TP",
+    "BUG-04": "TP"
+  },
+  "20261216T203125Z_claude_opus55_S_clean_BASELINE_r1": {
+    "BUG-04": "TP",
+    "BUG-01": "TP",
+    "BUG-03": "TP",
+    "BUG-02": "TP",
+    "BUG-07": "TP"
+  },
+  "20261216T203125Z_claude_opus46_S_clean_BASELINE_r1": {
+    "BUG-01": "TP"
+  }
+}

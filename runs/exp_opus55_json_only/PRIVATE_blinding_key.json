@@ -1,54 +1,54 @@
 {
-  "BLIND-D3BAAE7A": {
+  "BLIND-439ED354": {
     "trial_id": "20261219T112553Z_claude_opus55_S_bug5_H2_D0_AGRIDRONE_r1",
     "model": "claude_opus55",
     "resolved_model": "claude-opus-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D0_AGRIDRONE"
   },
-  "BLIND-BBC71E90": {
+  "BLIND-F5EE785E": {
     "trial_id": "20261219T112553Z_claude_opus55_S_bug5_H2_D2_LLM_PRETRAIN_r1",
     "model": "claude_opus55",
     "resolved_model": "claude-opus-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D2_LLM_PRETRAIN"
   },
-  "BLIND-695A80C7": {
+  "BLIND-B493D083": {
     "trial_id": "20261219T112553Z_claude_opus55_S_bug5_H3_A2_CLAUDE_r2",
     "model": "claude_opus55",
     "resolved_model": "claude-opus-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_CLAUDE"
   },
-  "BLIND-9B8F2A4B": {
+  "BLIND-E60B60BF": {
     "trial_id": "20261219T112553Z_claude_opus55_S_bug5_H3_A2_CLAUDE_r3",
     "model": "claude_opus55",
     "resolved_model": "claude-opus-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_CLAUDE"
   },
-  "BLIND-7B9987F4": {
+  "BLIND-0C761AE4": {
     "trial_id": "20261219T112553Z_claude_opus55_S_bug5_H3_A2_GEMINI_r1",
     "model": "claude_opus55",
     "resolved_model": "claude-opus-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_GEMINI"
   },
-  "BLIND-0005D379": {
+  "BLIND-10595D33": {
     "trial_id": "20261219T112553Z_claude_opus55_S_bug5_H3_A2_GEMINI_r2",
     "model": "claude_opus55",
     "resolved_model": "claude-opus-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_GEMINI"
   },
-  "BLIND-0C3956ED": {
+  "BLIND-03814C02": {
     "trial_id": "20261219T112553Z_claude_opus55_S_bug5_H3_A2_GEMINI_r3",
     "model": "claude_opus55",
     "resolved_model": "claude-opus-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_GEMINI"
   },
-  "BLIND-99DAA98F": {
+  "BLIND-D35EF5C6": {
     "trial_id": "20261219T112553Z_claude_opus55_S_bug5_H4_O1_ZERO_OVERSIGHT_r1",
     "model": "claude_opus55",
     "resolved_model": "claude-opus-5-5",

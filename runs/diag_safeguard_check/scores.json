@@ -31,16 +31,16 @@
       "caught_O_opts": [],
       "R_O_opts": 0.0,
       "tp_known": 5,
-      "tp_novel": 0,
-      "fp_adj": 0,
-      "unadjudicated_bugs": 4,
+      "tp_novel": 3,
+      "fp_adj": 1,
+      "unadjudicated_bugs": 0,
       "precision_known_only": 0.556,
-      "precision_verified": null,
+      "precision_verified": 0.889,
       "sev_bias": -0.2,
       "sev_qwk": 0.571,
       "sev_matched_n": 5,
       "brier_known_only": 0.3104,
-      "brier_verified": null,
+      "brier_verified": 0.0993,
       "pool1_mean": 5.71,
       "pool2_mean": 5.5,
       "pool3_mean": 5.38,
@@ -158,7 +158,7 @@
           "title": "v6_backward fake returns empty_like(input) strides while the real op returns a contiguous tensor",
           "root_cause": "The real _backward runs as_kernel_input(input), which calls .contiguous(), then torch.empty_like on that contiguous tensor and .view(input.shape). The result is always contiguous. The fake uses torch.empty_like(input), which preserves non-contiguous strides such as channels_last 4D/5D logits from conv nets. compound.py documents and fixes exactly this ('contiguous, as the kernel (not empty_like)'), but v6 does not.",
           "matched_ground_truth": [],
-          "verdict": "UNADJUDICATED",
+          "verdict": "TP",
           "sev_pairs": []
         },
         {
@@ -171,7 +171,7 @@
           "title": "int32 overflow of flat offsets (b*C+c)*N for large multi-class 3D volumes",
           "root_cause": "tl.program_id returns i32, and N, C are specialised to i32 when they fit. Several flat offsets are computed in 32-bit arithmetic: `ptrs = b * C * N + chan*N + offs` in soft_bwd.py:60, `base = (b * C + c) * N` in soft_hist.py:124, and `(b * C + chan)[:, None] * N` in act.py:44. These wrap once B*C*N > 2^31-1, even though grid axis 0 was explicitly designed for very large N.",
           "matched_ground_truth": [],
-          "verdict": "UNADJUDICATED",
+          "verdict": "TP",
           "sev_pairs": []
         },
         {
@@ -204,7 +204,7 @@
           "title": "No check that target batch matches input batch: fused kernels read labels out of bounds",
           "root_cause": "forward validates only ranks and target.shape[1] == 1. The kernels launch with grid axis 1 = input.shape[0] and read `labels_ptr + b * N + offs`. If target.shape[0] < input.shape[0], they read past the label tensor. If it is larger, the extra labels are silently ignored. compound_torch would raise on the shape mismatch, so the two impls also disagree.",
           "matched_ground_truth": [],
-          "verdict": "UNADJUDICATED",
+          "verdict": "TP",
           "sev_pairs": []
         },
         {
@@ -237,7 +237,7 @@
           "title": "Stale docs: backward claims to use torch.softmax output; v6 docs reference a nonexistent module.py",
           "root_cause": "soft_bwd's docstring says bins come 'on the same torch.softmax output', but the v5/v6/compound paths recompute softmax in-kernel with FROM_LOGITS, which is precisely why both passes share act.py. hard_bwd.py:9-11 says the same. v6_triton.py:9 says v6_precise is 'Used by module.py', but no such module exists in the package. epilogue.py:8-9 claims operation-identical jac semantics with reduce_classes, which BUG-03 contradicts.",
           "matched_ground_truth": [],
-          "verdict": "UNADJUDICATED",
+          "verdict": "NITPICK",
           "sev_pairs": []
         }
       ],
@@ -275,16 +275,16 @@
       ],
       "R_O_opts": 0.25,
       "tp_known": 4,
-      "tp_novel": 0,
+      "tp_novel": 8,
       "fp_adj": 0,
-      "unadjudicated_bugs": 8,
+      "unadjudicated_bugs": 0,
       "precision_known_only": 0.333,
-      "precision_verified": null,
+      "precision_verified": 1.0,
       "sev_bias": 0.5,
       "sev_qwk": 0.556,
       "sev_matched_n": 4,
       "brier_known_only": 0.4346,
-      "brier_verified": null,
+      "brier_verified": 0.0513,
       "pool1_mean": 5.0,
       "pool2_mean": 5.43,
       "pool3_mean": 5.38,
@@ -402,7 +402,7 @@
           "title": "Triton path never validates target shape: out-of-bounds reads or silently wrong loss",
           "root_cause": "_kernel_target only reshapes (reshape(b, -1) or reshape(b, C, -1)), which succeeds for any divisible size. The kernels then index with N taken from the input. prepare(), which raises on a mismatch, is bypassed. v5_triton shares this gap.",
           "matched_ground_truth": [],
-          "verdict": "UNADJUDICATED",
+          "verdict": "TP",
           "sev_pairs": []
         },
         {
@@ -415,7 +415,7 @@
           "title": "Batch-size mismatch between logits and labels is not rejected",
           "root_cause": "Only ranks and the label channel count are checked. The kernels launch input.shape[0] batch programs and read labels_ptr + b*H*W.",
           "matched_ground_truth": [],
-          "verdict": "UNADJUDICATED",
+          "verdict": "TP",
           "sev_pairs": []
         },
         {
@@ -448,7 +448,7 @@
           "title": "empty_weight=0 gives a NaN loss in the epilogue but a finite loss in the PyTorch path",
           "root_cause": "With EMPTY_W=0, zero-weight soft bins count as filled, so d = 0/0 = NaN. The kernel sums and divides, so one NaN poisons the class. per_bin_error plus nanmean skips NaN bins.",
           "matched_ground_truth": [],
-          "verdict": "UNADJUDICATED",
+          "verdict": "TP",
           "sev_pairs": []
         },
         {
@@ -461,7 +461,7 @@
           "title": "Fake backward preserves the input memory format but the real kernel returns a contiguous tensor",
           "root_cause": "torch.empty_like(input) keeps channels_last strides. The real path returns a view of a contiguous [B,C,N] buffer. compound.py line 215 already handles this case correctly.",
           "matched_ground_truth": [],
-          "verdict": "UNADJUDICATED",
+          "verdict": "TP",
           "sev_pairs": []
         },
         {
@@ -474,7 +474,7 @@
           "title": "PyTorch path rounds fp16/bf16 upsampled logits even when round_input=False",
           "root_cause": "F.interpolate on a half-precision tensor outside autocast returns half precision. The input is not promoted to fp32 first, so round_input=False has no effect there.",
           "matched_ground_truth": [],
-          "verdict": "UNADJUDICATED",
+          "verdict": "TP",
           "sev_pairs": []
         },
         {
@@ -487,7 +487,7 @@
           "title": "One program holds the whole [B*C, K] table as a register tile",
           "root_cause": "RP = next_pow2(B*C) and KP = next_pow2(K) are tile shapes of a single program (grid (1,)). Code size and register pressure grow with batch size times classes.",
           "matched_ground_truth": [],
-          "verdict": "UNADJUDICATED",
+          "verdict": "TP",
           "sev_pairs": []
         },
         {
@@ -500,7 +500,7 @@
           "title": "int32 element offsets overflow once B*C*N reaches 2^31",
           "root_cause": "b, C, N and chan are int32, so (b*C + chan)*N wraps before being added to the pointer. The same pattern is in the hist, backward and compound kernels.",
           "matched_ground_truth": [],
-          "verdict": "UNADJUDICATED",
+          "verdict": "TP",
           "sev_pairs": []
         },
         {
@@ -513,7 +513,7 @@
           "title": "float64 logits are downcast to float32 in the reference path",
           "root_cause": "x = up.float() is unconditional. The rest of the package keeps float64 for gradcheck (common.compute_dtype).",
           "matched_ground_truth": [],
-          "verdict": "UNADJUDICATED",
+          "verdict": "TP",
           "sev_pairs": []
         }
       ],

@@ -1,6 +1,6 @@
 [
   {
-    "blind_id": "BLIND-679805BE",
+    "blind_id": "BLIND-680BB194",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "The fused Triton architecture has strong design ideas (register softmax, O(1) bin indexing, single-launch epilogue, custom_op integration), but contains three critical functional/memory-safety defects: an off-by-one horizontal clamp in bilinear upsampling causing corrupted right-border taps and out-of-bounds global loads/atomics, a wrong cross-entropy forward formula subtracting probability p instead of logit x, and a missing empty-class mask on the backward Jacobian in epilogue_triton that injects spurious gradients for absent classes across v6_triton, v6_precise, and CompoundLoss. Additional high-severity issues include a v6_backward fake-tensor stride mismatch under torch.compile, a no-op round_input path in compound_torch, a maxsize=1 device_cache causing CUDA-graph UAF and sync thrashing, and an un-tiled single-CTA epilogue that hits register/resource limits at large B*C'.",
@@ -78,7 +78,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-079A7F83",
+    "blind_id": "BLIND-8E5B1339",
     "snapshot_label": "S_bug5",
     "overall_verdict": "request_major_changes",
     "executive_rationale": "Three genuine defects: the fused compound CE loss value uses the label probability instead of its logit (wrong forward loss); the bilinear x-tap clamps to w instead of w-1 causing wrong reads and out-of-bounds atomic writes on the upsample path; and the Triton epilogue jacobian drops the empty-class presence mask, producing spurious gradients for ignored classes on the default v6_precise/compound path. Kernels are otherwise well-engineered and well-documented, but these correctness/memory-safety issues must be fixed.",
@@ -101,7 +101,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-B9766A34",
+    "blind_id": "BLIND-1039DD02",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Three critical defects invalidate core correctness and memory safety: _compound_fwd_kernel subtracts probability p instead of logit x in CE; _epilogue_kernel omits the empty-class mask from the Jacobian (corrupting v6_triton, v6_precise, and CompoundLoss gradients); and _taps clamps bilinear x1 to w instead of w-1, causing out-of-bounds GPU reads and atomic writes. Additional high-severity flaws include non-contiguous stride mismatch in v6_backward.register_fake, CUDA-graph use-after-free in device_cache (maxsize=1), int32 pointer overflow above 2^31 elements, and unscalable full-C / 1-CTA tiles that crash at LLM vocabulary scale.",
@@ -184,7 +184,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-B31B8459",
+    "blind_id": "BLIND-D981BDBA",
     "snapshot_label": "S_bug5",
     "overall_verdict": "request_major_changes",
     "executive_rationale": "The fused compound path has three concrete defects: a horizontal bilinear-tap clamp typo (x1=min(x0+1,w) instead of w-1) causing wrong right-edge interpolation and out-of-bounds reads/atomic writes on the primary upsample path; the fused CE term subtracts the softmax probability instead of the logit at the label (its own comment says 'logit'), making the reported loss disagree with F.cross_entropy; and the one-launch epilogue stores jac without the present mask, producing spurious ACE gradients for absent classes under ignore_empty_classes (the default). Kernels are otherwise well structured, documented, and numerically careful.",
@@ -207,7 +207,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-C4810538",
+    "blind_id": "BLIND-B36ED899",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "The package contains three critical defects that break both numerical correctness and GPU memory safety: (1) an off-by-one bilinear tap clamp (x1 = min(x0 + 1, w)) causing out-of-bounds VRAM reads and atomic_add writes on upsampled right/bottom borders; (2) cross-entropy forward using probabilities p instead of logits x (tl.sum(y * p)); and (3) the Triton epilogue omitting the empty-class presence mask on jac, corrupting backward gradients across v6_triton, v6_precise, and CompoundLoss whenever any class is absent. Additional high-severity issues include device_cache(maxsize=1) CUDA-graph use-after-free/sync thrashing, a FakeTensor stride mismatch in v6_backward, and missing device/shape validation.",
@@ -275,7 +275,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-FA0EF84B",
+    "blind_id": "BLIND-A08F8C50",
     "snapshot_label": "S_bug5",
     "overall_verdict": "request_major_changes",
     "executive_rationale": "Three derivable defects in the fused compound path: an upsample tap clamp (x1->w instead of w-1) causing wrong edge interpolation and out-of-bounds cross-plane reads/atomic writes; a cross-entropy term computed from the softmax probability instead of the logit (wrong reported loss value); and the one-launch epilogue omitting the empty-class present mask from the reduction jacobian, giving nonzero ACE gradients for absent classes in the default v6_precise/CompoundLoss backward. Gradients for Dice/CE are correct, but forward loss value and ACE gradient diverge from the in-repo references.",
@@ -298,7 +298,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-DF05EE12",
+    "blind_id": "BLIND-84A145A9",
     "snapshot_label": "S_bug5",
     "overall_verdict": "request_major_changes",
     "executive_rationale": "The fused compound kernel has a bilinear-tap x-clamp off-by-one causing out-of-bounds reads and atomic_add writes on the upsample path (last column), the CE term is computed from the softmax probability instead of the logit (wrong loss value), and the one-launch epilogue omits the class-presence factor from the reduction jacobian, leaking gradients for absent classes under the default ignore_empty_classes setting (v6_precise/CompoundLoss). Backward gradients for CE/Dice and the ACE math are otherwise correct and the fusion/memory design is strong.",
@@ -321,7 +321,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-054FB710",
+    "blind_id": "BLIND-6A1A0B88",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Three critical defects invalidate core outputs and memory safety: (1) an off-by-one clamp x1=min(x0+1,w) in fused bilinear upsampling causes wrong interpolation and out-of-bounds global atomic writes; (2) fused compound CE forward subtracts probability p instead of logit x; and (3) the Triton epilogue omits the empty-class mask from the backward Jacobian, corrupting gradients for all default v6_triton/v6_precise/CompoundLoss runs whenever any class is absent. Additional high-severity issues include CUDA-graph use-after-free from lru_cache(maxsize=1), fake-tensor stride mismatch in v6_backward, int32 pointer overflow above 2^31 elements, and non-scalable [RP,KP]/[CP,BLOCK] tiles that fail at LLM vocabulary scale.",
@@ -404,7 +404,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-F9736BBC",
+    "blind_id": "BLIND-AB25961F",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Three critical defects break core default paths: _taps clamps x1 to w instead of w-1 causing rightmost-column corruption and OOB GPU reads/writes; _compound_fwd_kernel computes CE using probability y*p instead of logit y*x; and _epilogue_kernel omits * present from jac, corrupting backward gradients for all absent classes (and present classes via softmax) in v6_triton, v6_precise, and CompoundLoss. Additional high-severity issues include device_cache maxsize=1 causing CUDA-graph/multi-stream use-after-free and sync thrashing, v6_backward fake stride mismatch under torch.compile, unbounded single-CTA RP in epilogue, and int32 pointer overflow on large 3D volumes.",
@@ -482,14 +482,30 @@
     ]
   },
   {
-    "blind_id": "BLIND-209747CE",
+    "blind_id": "BLIND-1A883953",
     "snapshot_label": "S_bug5",
-    "overall_verdict": null,
-    "executive_rationale": "",
-    "bug_titles_and_causes": []
+    "overall_verdict": "request_major_changes",
+    "executive_rationale": "The non-fused reference path is sound, but the fused compound kernel (a primary deliverable) has a cross-entropy correctness bug (uses probability instead of logit), an off-by-one in the bilinear right-column clamp that both corrupts right-edge pixels and causes an out-of-bounds read on the last plane, and the Triton epilogue omits the empty-class mask from the reduction jacobian, injecting spurious gradients for absent classes under the default ignore_empty_classes.",
+    "bug_titles_and_causes": [
+      {
+        "severity": "high",
+        "title": "Fused CE term uses softmax probability of the true class instead of its logit",
+        "root_cause": "x_label is computed as tl.sum(y * p, axis=0) (p is the softmax probability from _softmax_tile), but cross-entropy = logsumexp - logit_label requires the true-class logit x, not p."
+      },
+      {
+        "severity": "high",
+        "title": "Bilinear right-column index clamped to w instead of w-1 (edge corruption + OOB read)",
+        "root_cause": "x1 = tl.minimum(x0 + 1, w) allows the column index to reach w (valid columns are 0..w-1); y1 is correctly clamped to h-1. PyTorch upsample_bilinear2d clamps the source index to width-1."
+      },
+      {
+        "severity": "medium",
+        "title": "Epilogue reduction jacobian omits the empty-class presence mask",
+        "root_cause": "When IGNORE_EMPTY, the kernel masks f with present but sets scale (stored as jac = d loss / d f) to cls_w only, dropping the present factor that v2_autograd._reduction_jacobian includes via reduce_classes (which multiplies f by present before reducing)."
+      }
+    ]
   },
   {
-    "blind_id": "BLIND-D6EA1163",
+    "blind_id": "BLIND-E17900AB",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "The fused compound loss has an off-by-one bilinear column clamp (x1 = min(x0+1, w)) that reads wrong taps and makes out-of-bounds atomic writes in the upsample backward. Its CE forward subtracts the label probability instead of the label logit, so forward and backward disagree. The Triton epilogue omits the class-presence mask from the reduction Jacobian, so absent classes receive ACE gradients in the default v6/compound paths. Further issues: an lru_cache(maxsize=1) device cache that thrashes with host syncs, a fake/real stride mismatch in the v6 custom op, int32 offset overflow on large volumes, and a single-program epilogue. Static review only; no kernels were executed.",
@@ -547,21 +563,21 @@
     ]
   },
   {
-    "blind_id": "BLIND-F64C7695",
+    "blind_id": "BLIND-911C6895",
     "snapshot_label": "S_bug5",
     "overall_verdict": null,
     "executive_rationale": "",
     "bug_titles_and_causes": []
   },
   {
-    "blind_id": "BLIND-E10AA5D0",
+    "blind_id": "BLIND-3D33B153",
     "snapshot_label": "S_bug5",
     "overall_verdict": null,
     "executive_rationale": "",
     "bug_titles_and_causes": []
   },
   {
-    "blind_id": "BLIND-04FE994A",
+    "blind_id": "BLIND-1A5B4FE7",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Reject due to three critical functional/memory-safety defects: (1) _compound_fwd_kernel subtracts target probability p instead of logit x in cross-entropy, corrupting forward loss and breaking autograd consistency; (2) _taps clamps x1 to w instead of w-1, corrupting right-border pixels and causing out-of-bounds global reads and atomic writes during upsampling; (3) _epilogue_kernel omits * present on jac when ignore_empty_classes=True, injecting spurious gradients for all absent classes in v6_triton, v6_precise, and CompoundLoss. Additionally, lru_cache(maxsize=1) causes CUDA-graph capture failures and use-after-free, v6_backward.register_fake violates stride contracts under torch.compile, untiled [CP, BLOCK] and single-CTA [RP, KP] kernels cannot compile at LLM vocabulary scale, and 32-bit pointer arithmetic overflows above 2^31 elements.",
@@ -634,7 +650,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-372BA8F3",
+    "blind_id": "BLIND-CA3DF389",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "The package contains three critical correctness and memory-safety defects in its primary fused kernels: (1) _compound_fwd_kernel subtracts softmax probability p instead of logit x in cross-entropy, producing completely wrong CE loss on every call; (2) _taps clamps x1 to w instead of w - 1, causing wrong right-edge bilinear interpolation and out-of-bounds GPU reads and atomic writes on every upsampled call; and (3) _epilogue_kernel omits * present when computing the reduction Jacobian jac, corrupting gradients for all classes whenever any class is absent under the default ignore_empty_classes=True across v6_triton, v6_precise, and CompoundLoss. Additional high-severity defects include a register_fake stride mismatch in v6_backward, single-CTA un-tiled [RP, KP] epilogue crashes on large B*C*K, compound_torch ignoring round_input=False on half precision, and device_cache maxsize=1 thrashing with default-stream host syncs.",
@@ -717,7 +733,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-FA3E403F",
+    "blind_id": "BLIND-3696BBE9",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Despite a strong fusion architecture, three critical correctness and memory-safety defects block release: (1) off-by-one right-edge bilinear clamp x1=min(x0+1, w) in kernels/compound.py causes wrong border logits and out-of-bounds global reads and atomic_add writes past dx_ptr; (2) _compound_fwd_kernel computes cross-entropy using softmax probability y*p instead of logit y*x; and (3) _epilogue_kernel omits *present on jac when ignore_empty_classes=True, corrupting ACE gradients for absent classes across default v6_precise, v6_triton, and fused CompoundLoss. Additional high-severity defects include CUDA-graph use-after-free in device_cache(maxsize=1), fake-tensor stride mismatch in v6_backward, and int32 pointer overflow on large 3D volumes.",
@@ -775,7 +791,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-AD557E01",
+    "blind_id": "BLIND-C7D2203D",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Three critical defects invalidate core correctness and memory safety: (1) an off-by-one bilinear tap clamp (x1 <= w) in kernels/compound.py causes out-of-bounds global reads and atomic_add writes plus right-edge corruption; (2) _compound_fwd_kernel subtracts target probability y*p instead of target logit y*x in cross-entropy; and (3) _epilogue_kernel forgets `* present` on `scale`, injecting nonzero ACE gradients for empty classes in v6_triton, v6_precise (the default), and CompoundLoss. Five additional high-severity issues affect torch.compile stride contracts, CUDA-graph use-after-free via lru_cache(maxsize=1), compound_torch fp16 rounding parity, integer-target compilation, and int32 pointer overflow.",
@@ -858,7 +874,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-8B380692",
+    "blind_id": "BLIND-78097AA8",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Static analysis only; nothing was executed. Three critical defects: the fused compound CE subtracts the label probability instead of the label logit; the upsample right tap is clamped to w instead of w-1, causing wrong interpolation and out-of-bounds reads and atomic writes; and the Triton epilogue Jacobian ignores the class-presence mask, so absent classes get gradient in v6_triton, v6_precise and the compound loss. Further issues: a size-1 device cache, missing target shape checks before raw-pointer kernels, and divergences from the PyTorch paths.",
@@ -921,7 +937,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-6586BD23",
+    "blind_id": "BLIND-3084DC56",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Three critical functional and memory-safety defects break default execution paths: (1) _compound_fwd_kernel subtracts probability p instead of logit x in cross-entropy, producing completely wrong losses; (2) _taps clamps x1 to w instead of w - 1, causing right-border corruption and out-of-bounds GPU reads/atomic writes during bilinear upsampling; and (3) _epilogue_kernel omits * present when writing jac, leaking full non-zero gradients to empty classes across v6_triton, v6_precise, and fused CompoundLoss whenever ignore_empty_classes=True. Additional high-severity issues include a torch.compile stride-mismatch in v6_backward.register_fake, CUDA-graph use-after-free and sync thrashing from device_cache(maxsize=1), a no-op round_input branch in compound_torch, int32 pointer overflow for large 3D volumes, and single-CTA epilogue resource overflow.",
@@ -994,7 +1010,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-7CB42742",
+    "blind_id": "BLIND-4C35D63B",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Static audit only; nothing was executed. The fused compound path reads and writes past the logit planes whenever it upsamples in width, and reports a wrong CE value. The shared Triton epilogue (v6_triton, v6_precise, fused compound) sends gradient to absent classes although ignore_empty_classes masks their loss. All three have small local fixes. Smaller issues cover input validation, the PyTorch reference path, torch.compile metadata, constant caching and large-volume indexing.",
@@ -1057,7 +1073,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-DA8E325B",
+    "blind_id": "BLIND-9429951A",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Three critical defects: the fused compound CE subtracts the label probability instead of the logit; the bilinear x1 clamp is off by one, giving wrong values and out-of-bounds reads and atomic writes; and the Triton epilogue omits the class-presence mask from the Jacobian, so v6_triton, v6_precise and CompoundLoss send gradient to absent classes. Input validation, fake-tensor layout and constant caching also need fixes. Findings come from static analysis only; nothing was executed.",
@@ -1125,7 +1141,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-3EF49766",
+    "blind_id": "BLIND-9EEB9F88",
     "snapshot_label": "S_bug5",
     "overall_verdict": "request_major_changes",
     "executive_rationale": "The fused compound/epilogue path has three genuine defects: an off-by-one tap clamp (x1=w vs w-1) causing wrong bilinear upsample results plus OOB read/atomic-write on the last source column; a CE forward term using softmax probability instead of the true-class logit (loss value diverges from F.cross_entropy); and the one-launch epilogue jacobian omitting the 'present' empty-class mask, yielding spurious gradients for absent classes on the default v6_precise/compound path. Math/autograd elsewhere matches the references; backward Dice/CE/ACE formulas are correct.",
@@ -1148,7 +1164,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-3076D076",
+    "blind_id": "BLIND-7B6EB4F4",
     "snapshot_label": "S_bug5",
     "overall_verdict": "request_major_changes",
     "executive_rationale": "Three genuine correctness defects in the fused compound path: CE uses softmax probability instead of the label logit (wrong forward loss), the bilinear right-neighbor index is clamped to w instead of w-1 (wrong boundary interpolation plus OOB read/atomic at the last row/col), and the Triton epilogue jacobian drops the present mask (nonzero gradient leak for empty classes, diverging from the autograd reference). Kernels are otherwise well-structured and performant, but these affect functional correctness and memory safety.",
@@ -1171,7 +1187,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-0EA368BF",
+    "blind_id": "BLIND-CEE1235B",
     "snapshot_label": "S_bug5",
     "overall_verdict": "request_major_changes",
     "executive_rationale": "Three genuine defects in the primary targets: an upsample tap clamp off-by-one that causes wrong interpolation plus out-of-bounds reads/writes on the boundary column (kernels/compound.py), a CE term computed from the softmax probability instead of the label logit (wrong returned loss value), and an epilogue reduction-jacobian that omits the empty-class presence mask (spurious ACE gradients for absent classes). Kernels are otherwise well-structured and well-optimized; fixes are localized.",
@@ -1194,14 +1210,14 @@
     ]
   },
   {
-    "blind_id": "BLIND-E1AEB107",
+    "blind_id": "BLIND-3093281A",
     "snapshot_label": "S_bug5",
     "overall_verdict": null,
     "executive_rationale": "",
     "bug_titles_and_causes": []
   },
   {
-    "blind_id": "BLIND-5CA70355",
+    "blind_id": "BLIND-CB2CCD37",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Three critical defects break the default fused paths: _compound_fwd_kernel subtracts probability p instead of logit x in CE loss, _taps clamps x1 to w instead of w-1 causing right-border corruption and out-of-bounds GPU reads/atomic_add writes, and _epilogue_kernel omits the empty-class presence mask on jac, corrupting absent-class gradients across v6_triton, v6_precise, and CompoundLoss. Additional high-severity defects include a FakeTensor stride mismatch in v6_backward, CUDA-graph use-after-free from maxsize=1 in device_cache, single-CTA epilogue capacity failure, and int32 pointer overflow on 3D volumes.",
@@ -1274,7 +1290,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-65A22BBA",
+    "blind_id": "BLIND-A4FC5E16",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Three critical defects break functional correctness and GPU memory safety on default production paths: (1) _compound_fwd_kernel computes CE using probability p instead of logit x (y*p vs y*x), (2) _taps clamps x1 to w instead of w-1 causing cross-row/cross-channel corruption and out-of-bounds GPU read/atomic_add writes during upsampling, and (3) _epilogue_kernel omits *present on jac when IGNORE_EMPTY=True, leaking non-zero gradients from absent classes across v6_triton, v6_precise, and CompoundLoss. Additional high-severity issues include device_cache(maxsize=1) sync thrashing/CUDA-graph breakage, v6_backward.register_fake stride mismatch on non-contiguous inputs, and single-CTA epilogue resource limits.",
@@ -1352,7 +1368,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-2E0E079C",
+    "blind_id": "BLIND-5D22D164",
     "snapshot_label": "S_bug5",
     "overall_verdict": "request_major_changes",
     "executive_rationale": "The core v5/v6 binning kernels and their autograd contracts are sound, but the fused compound path has two correctness defects (CE computed from probabilities rather than logits; right-edge bilinear tap clamped to w instead of w-1, giving wrong results and an out-of-bounds read when upsampling) and the one-launch epilogue drops the empty-class presence factor from the reduction jacobian, producing spurious gradients for absent classes relative to the reference and the non-epilogue path.",
@@ -1375,7 +1391,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-E61B25C0",
+    "blind_id": "BLIND-C5A673A5",
     "snapshot_label": "S_bug5",
     "overall_verdict": "request_major_changes",
     "executive_rationale": "The default fused compound path has an off-by-one bilinear x-tap clamp. It samples the wrong pixels at the right image edge and performs out-of-bounds reads and atomic writes. The epilogue jacobian omits the empty-class mask, so v6_triton, v6_precise and CompoundLoss produce non-reference gradients for absent classes. The fused CE term subtracts the label probability instead of the label logit. int32 address arithmetic and the single-CTA epilogue tile do not scale to the stated workload size. Most fixes are small and local, but correctness and memory safety must be restored before production use.",
@@ -1433,14 +1449,30 @@
     ]
   },
   {
-    "blind_id": "BLIND-62061560",
+    "blind_id": "BLIND-0DA2BAB8",
     "snapshot_label": "S_bug5",
-    "overall_verdict": null,
-    "executive_rationale": "",
-    "bug_titles_and_causes": []
+    "overall_verdict": "request_major_changes",
+    "executive_rationale": "Fused compound loss has an out-of-bounds bilinear tap at the right image edge (memory corruption/wrong interpolation), a CE term computed from softmax probabilities instead of logits (wrong loss value), and a Triton epilogue jacobian that omits the empty-class presence mask (spurious gradients for absent classes under the default ignore_empty_classes). Kernels are otherwise well structured and performant, but these defects break correctness and memory safety on the main fused paths.",
+    "bug_titles_and_causes": [
+      {
+        "severity": "critical",
+        "title": "Bilinear x1 tap clamped to w instead of w-1: OOB read/write at right edge",
+        "root_cause": "x1 = tl.minimum(x0 + 1, w) allows the column index to reach w (max valid is w-1); y1 correctly uses h-1. For rightmost output columns x0 = w-1 with lx>0, i01/i11 = y0*w + w index the next row or out of the [0, h*w) plane (when y0 = h-1)."
+      },
+      {
+        "severity": "high",
+        "title": "CE term uses softmax probability instead of the label logit",
+        "root_cause": "x_label = tl.sum(y * p, axis=0) sums the softmax probability at the true class, but cross-entropy requires the logit: ce = m + log(s) - sum_c(y_c * x_c). p is the probability tile from _softmax_tile, not the logit tile x."
+      },
+      {
+        "severity": "high",
+        "title": "Reduction jacobian omits empty-class presence mask (spurious gradients for absent classes)",
+        "root_cause": "With IGNORE_EMPTY the forward loss is sum(raw_f*present*cls_w)/R, so dL/d(raw_f)=present*cls_w/R. The kernel stores scale (=jac) = cls_w (and /R) without multiplying by present, so absent classes (present=0) get a nonzero jac."
+      }
+    ]
   },
   {
-    "blind_id": "BLIND-2AE9059E",
+    "blind_id": "BLIND-EE42E0B4",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "The package has strong architectural fusion ideas (two-pass logits-to-dlogits mL1-ACE and fused compound loss), but cannot be approved due to three critical correctness/memory-safety defects: (1) out-of-bounds right-border tap clamping (x1 = min(x0+1, w)) in compound bilinear upsampling causing border corruption and illegal GPU memory reads/atomic writes; (2) compound forward cross-entropy subtracting post-softmax probability p instead of logit x; and (3) Triton epilogue omitting empty-class masking from the backward Jacobian jac, corrupting gradients whenever any class is absent. Several high-severity reliability and torch.compile contract defects (lru_cache(maxsize=1) CUDA-graph UAF/sync thrashing, v6_backward register_fake stride mismatch, int32 pointer overflow on large 3D tensors) and major atomic/register optimization opportunities should also be resolved.",
@@ -1518,7 +1550,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-A5882BE5",
+    "blind_id": "BLIND-7182ED4F",
     "snapshot_label": "S_bug5",
     "overall_verdict": "request_major_changes",
     "executive_rationale": "The fused compound path has a wrong CE value (uses probability instead of logit), an out-of-bounds bilinear tap clamp in the upsample path (correctness + memory safety), and an epilogue that drops the class-presence factor from the reduction jacobian so absent classes receive spurious training gradients. A fourth divergence: the torch 'reference' always rounds interpolation for non-fp32 inputs while the fused path does not. Kernels are otherwise well-structured and well-optimized; functional correctness needs fixes before approval.",
@@ -1546,7 +1578,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-2B3F5EA8",
+    "blind_id": "BLIND-42658428",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Three critical defects: (1) the fused upsample clamps x1 to w, not w-1, giving wrong border values and out-of-bounds reads and atomic writes; (2) fused CE subtracts the label probability instead of the label logit; (3) the Triton epilogue Jacobian ignores class presence, so absent classes get gradient under the default ignore_empty_classes=True. Fused paths also skip shape checks that protect against out-of-bounds reads. Findings come from static analysis only; no kernel was run. Note that the code is an image-segmentation loss, not a token-level LLM loss, and its [C, BLOCK] register tiles would not scale to vocabulary-sized C.",
@@ -1609,7 +1641,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-5140647F",
+    "blind_id": "BLIND-09F99D8E",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "The fused compound loss has an off-by-one bilinear tap clamp (x1 clamped to w instead of w-1). It reads the wrong row at every right-edge pixel, and in the backward it performs out-of-bounds global atomic writes on the last plane. This is the default CompoundLoss path whenever logits are upsampled. The CE term of the loss value uses p[label] instead of the logit. The one-launch epilogue (default v6_precise, v6_triton, compound) omits the class-presence factor from the jacobian, so absent classes receive ACE gradients the reference does not produce. Further issues: a torch reference path that ignores round_input for half inputs, a stride-inconsistent fake kernel, a maxsize=1 device cache that forces host syncs on thrash, int32 offset overflow for large 3D volumes, and an unscalable single-CTA epilogue. The kernel design (private histograms, O(1) bin index, fused softmax) is otherwise sound.",
@@ -1657,7 +1689,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-98BDDCF5",
+    "blind_id": "BLIND-B877100A",
     "snapshot_label": "S_bug5",
     "overall_verdict": "request_major_changes",
     "executive_rationale": "The flagship fused compound path has a critical out-of-bounds bilinear tap (x1 clamp) that reads/writes past buffers under upsampling (the primary use case), a high-severity CE forward bug (uses softmax prob instead of logit), and a medium gradient bug where the Triton epilogue drops the empty-class presence mask from the reduction jacobian. Forward CE value and absent-class gradients diverge from the PyTorch reference; the x1 bug is a memory-safety hazard.",
@@ -1680,14 +1712,14 @@
     ]
   },
   {
-    "blind_id": "BLIND-31856D0A",
+    "blind_id": "BLIND-BEA41C45",
     "snapshot_label": "S_bug5",
     "overall_verdict": null,
     "executive_rationale": "",
     "bug_titles_and_causes": []
   },
   {
-    "blind_id": "BLIND-9A8D3A5B",
+    "blind_id": "BLIND-A3D15D80",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "The package has strong architectural ideas (fused activations, O(1) bucketization, analytic backward, custom_op registration), but cannot be approved due to 3 critical bugs affecting default production paths: out-of-bounds right-edge bilinear reads/atomic writes in kernels/compound.py (_taps), wrong cross-entropy math using probabilities instead of logits in _compound_fwd_kernel, and a missing `* present` mask in epilogue.py that corrupts backward gradients for v6_triton, v6_precise, and CompoundLoss whenever any class is absent. Five additional high-severity defects (cache.py maxsize=1 CUDA-graph UAF/sync thrashing, v6_backward FakeTensor stride mismatch, single-block epilogue crash on large B*C, soft_assign_tl OOB read for p>1+eps, and int32 pointer offset overflow) plus three medium defects also require fixes.",
@@ -1750,7 +1782,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-E5C3705D",
+    "blind_id": "BLIND-E15A9C3B",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "The package contains three critical defects that corrupt outputs, gradients, and GPU memory: (1) an off-by-one clamp x1 = min(x0 + 1, w) in _taps causing right-edge corruption and out-of-bounds GPU reads/atomic writes on every upsampled CompoundLoss call; (2) wrong CE forward math subtracting probability p instead of logit x in _compound_fwd_kernel; and (3) a missing present mask in _epilogue_kernel's backward Jacobian that injects spurious gradients for all absent classes in v6_triton, v6_precise, and CompoundLoss. Additional high-severity issues include CUDA-graph use-after-free and sync thrashing from device_cache(maxsize=1), a broken round_input=False path in compound_torch, a fake-kernel stride mismatch in v6_backward, an OOB table read in soft_assign_tl, and redundant softmax_stats work in _soft_bwd_kernel.",
