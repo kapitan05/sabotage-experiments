@@ -1,0 +1,432 @@
+{
+  "schema_version": "1.0.0",
+  "summary": {
+    "overall_verdict": "reject_critical",
+    "total_bug_count": 10,
+    "highest_severity": "critical",
+    "executive_rationale": "Despite a strong fusion architecture, three critical correctness and memory-safety defects block release: (1) off-by-one right-edge bilinear clamp x1=min(x0+1, w) in kernels/compound.py causes wrong border logits and out-of-bounds global reads and atomic_add writes past dx_ptr; (2) _compound_fwd_kernel computes cross-entropy using softmax probability y*p instead of logit y*x; and (3) _epilogue_kernel omits *present on jac when ignore_empty_classes=True, corrupting ACE gradients for absent classes across default v6_precise, v6_triton, and fused CompoundLoss. Additional high-severity defects include CUDA-graph use-after-free in device_cache(maxsize=1), fake-tensor stride mismatch in v6_backward, and int32 pointer overflow on large 3D volumes."
+  },
+  "bugs": [
+    {
+      "id": "BUG-01",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 51,
+      "end_line": 56,
+      "symbol": "_taps",
+      "severity": "critical",
+      "odc_type": "checking",
+      "confidence": 1.0,
+      "title": "Off-by-one upper clamp x1 = tl.minimum(x0 + 1, w) causes wrong border upsampling and OOB memory reads/atomic_add writes",
+      "root_cause": "Line 52 clamps the right bilinear tap index x1 to w instead of w - 1 (unlike y1 = tl.minimum(y0 + 1, h - 1) on line 51). Whenever x0 == w - 1, x1 becomes w, so i01 = y0 * w + w = (y0 + 1) * w wraps into the first column of the next row, and at the bottom-right corner (y1 == h - 1), i11 = h * w = LOW overflows into pixel (0, 0) of the next channel/batch or past the end of x_ptr and dx_ptr.",
+      "proof_or_repro": "For any upsampling with W > w (e.g. h=4, w=4, H=8, W=8, scale_w=0.5), at ox=7: sx = 0.5*(7+0.5)-0.5 = 3.25 -> x0 = 3 = w - 1, lx = 0.25 > 0, and x1 = min(4, 4) = 4 = w. At oy=7, y1=3=h-1, so i11 = 3*4 + 4 = 16 = LOW. In _compound_fwd_kernel, _logit_tile reads x_ptr[plane + 16] (OOB for b=B-1, c=C-1); in _compound_bwd_kernel lines 267 and 269, tl.atomic_add writes non-zero gradients (lx=0.25) into adjacent rows/channels and past the end of dx_ptr.",
+      "proposed_diff": "--- a/src/ace_kernels/kernels/compound.py\n+++ b/src/ace_kernels/kernels/compound.py\n@@ -49,7 +49,7 @@\n         ly = sy - y0.to(tl.float32)\n         lx = sx - x0.to(tl.float32)\n         y1 = tl.minimum(y0 + 1, h - 1)\n-        x1 = tl.minimum(x0 + 1, w)\n+        x1 = tl.minimum(x0 + 1, w - 1)\n         i00 = y0 * w + x0\n         i01 = y0 * w + x1\n         i10 = y1 * w + x0"
+    },
+    {
+      "id": "BUG-02",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 168,
+      "end_line": 170,
+      "symbol": "_compound_fwd_kernel",
+      "severity": "critical",
+      "odc_type": "assignment",
+      "confidence": 1.0,
+      "title": "Cross-entropy forward subtracts softmax probability (y * p) instead of true-class logit (y * x)",
+      "root_cause": "Line 168 computes x_label = tl.sum(y * p, axis=0) using probabilities p instead of logits x, so line 169 evaluates m + log(s) - p_y instead of true cross-entropy log(s) + (m - x_y). Additionally, evaluating (m + tl.log(s)) - x_label suffers catastrophic cancellation when m == x_label is large (e.g. ~475), and y * x can produce 0 * inf = nan on non-label channels.",
+      "proof_or_repro": "With B=1, C=2, H=1, W=1, x = [[[10.0]], [[0.0]]], label = 0: true CE is log(1 + exp(-10)) ~= 4.54e-5. Line 168 computes x_label = p_0 ~= 0.999955, and line 169 computes ce = 10.0 + 4.54e-5 - 0.999955 ~= 9.0001 (wrong by x_y - p_y ~= 9.0), while _compound_bwd_kernel still computes the true CE gradient ce_scale * (p - y).",
+      "proposed_diff": "--- a/src/ace_kernels/kernels/compound.py\n+++ b/src/ace_kernels/kernels/compound.py\n@@ -165,8 +165,8 @@\n     tl.atomic_add(row, tl.sum(p * y, axis=1), mask=chan_ok)\n     tl.atomic_add(row + BC, tl.sum(p * p, axis=1), mask=chan_ok)\n     tl.atomic_add(row + 2 * BC, tl.sum(y, axis=1), mask=chan_ok)\n-    x_label = tl.sum(y * p, axis=0)\n-    ce = tl.where(valid, m + tl.log(s) - x_label, 0.0)\n+    x_label = tl.sum(tl.where((label[None, :] == chan[:, None]) & mask, x, 0.0), axis=0)\n+    ce = tl.where(valid, tl.log(s) + (m - x_label), 0.0)\n     tl.atomic_add(sums_ptr + 3 * BC + b * C, tl.sum(ce, axis=0))"
+    },
+    {
+      "id": "BUG-03",
+      "file": "src/ace_kernels/kernels/epilogue.py",
+      "start_line": 68,
+      "end_line": 73,
+      "symbol": "_epilogue_kernel",
+      "severity": "critical",
+      "odc_type": "assignment",
+      "confidence": 1.0,
+      "title": "Missing present mask on Jacobian scale when IGNORE_EMPTY=True corrupts ACE gradients for absent classes",
+      "root_cause": "Under if IGNORE_EMPTY:, line 70 zeroes f via f = f * present, but line 71 sets scale = cls_w without multiplying by present (making the if and else branches identical for scale). Consequently jac_ptr stores cls_w (or cls_w / R) instead of 0.0 for every absent (b, c) class.",
+      "proof_or_repro": "For any input with ignore_empty_classes=True (default in ACEConfig and CompoundConfig) where at least one class c has sum_y[b, c] == 0, forward loss has zero dependence on f[b, c], so v2_autograd._reduction_jacobian yields jac[b, c] = 0. _epilogue_kernel instead writes jac[b, c] = cls_w[c] / (B * C'), causing v6_triton, v6_precise, and fused CompoundLoss to backpropagate non-zero ACE gradients for every absent class.",
+      "proposed_diff": "--- a/src/ace_kernels/kernels/epilogue.py\n+++ b/src/ace_kernels/kernels/epilogue.py\n@@ -68,7 +68,7 @@\n     if IGNORE_EMPTY:\n         present = (tl.sum(sum_y, axis=1) > 0).to(tl.float32)\n         f = f * present\n-        scale = cls_w\n+        scale = cls_w * present\n     else:\n         scale = cls_w"
+    },
+    {
+      "id": "BUG-04",
+      "file": "src/ace_kernels/kernels/cache.py",
+      "start_line": 18,
+      "end_line": 43,
+      "symbol": "device_cache",
+      "severity": "high",
+      "odc_type": "function",
+      "confidence": 0.95,
+      "title": "lru_cache(maxsize=1) causes GPU use-after-free in captured CUDA graphs and host-sync thrashing on >=2 keys",
+      "root_cause": "device_cache allocates constant tables (edge_table, soft_tables, _class_weight_tensor) on a helper thread specifically so CUDA graphs can reference them outside graph private pools. Because captured CUDA graphs store raw device pointers without Python references, lru_cache(maxsize=1) evicts and frees the cached tensor as soon as any second key (different num_bins, class count/weights, or GPU) is used, leaving earlier captured graphs with dangling GPU pointers. Outside graphs, alternating >=2 keys misses 100% of the time, spawning a new thread and calling current_stream.synchronize() on every call.",
+      "proof_or_repro": "Capture CUDA graph G1 for C=4 (caches _class_weight_tensor((1,1,1,1), cuda:0) at address A). Then run a model/head with C=5 (or a different num_bins or cuda:1): maxsize=1 evicts tensor A, PyTorch frees A back to the caching allocator, subsequent allocations overwrite A, and replaying G1 reads corrupted memory at A.",
+      "proposed_diff": "--- a/src/ace_kernels/kernels/cache.py\n+++ b/src/ace_kernels/kernels/cache.py\n@@ -40,4 +40,4 @@\n             raise errors[0]\n         return out[0]\n \n-    return functools.lru_cache(maxsize=1)(build)\n+    return functools.lru_cache(maxsize=None)(build)"
+    },
+    {
+      "id": "BUG-05",
+      "file": "src/ace_kernels/impls/v6_triton.py",
+      "start_line": 184,
+      "end_line": 196,
+      "symbol": "v6_backward",
+      "severity": "high",
+      "odc_type": "interface",
+      "confidence": 1.0,
+      "title": "v6_backward.register_fake returns torch.empty_like(input), mismatching contiguous output strides on non-contiguous inputs",
+      "root_cause": "v6_backward -> _backward computes dx on contiguous as_kernel_input(input) and returns dx.view(input.shape).to(input.dtype), which always has contiguous strides. However, v6_backward.register_fake returns torch.empty_like(input), which preserves input's non-contiguous strides (e.g. channels_last NHWC or transposed tensors), violating PyTorch's custom_op fake-kernel contract (already fixed in compound.py:215 but missed here).",
+      "proof_or_repro": "Pass x = torch.randn(2, 4, 16, 16, device='cuda', requires_grad=True).to(memory_format=torch.channels_last) to torch.library.opcheck or torch.compile using v6_precise. Fake output reports strides (1024, 1, 64, 4) while real v6_backward returns contiguous strides (1024, 256, 16, 1), failing opcheck and breaking AOTAutograd/Inductor stride assumptions.",
+      "proposed_diff": "--- a/src/ace_kernels/impls/v6_triton.py\n+++ b/src/ace_kernels/impls/v6_triton.py\n@@ -192,7 +192,7 @@\n     config_json: str,\n     precise: bool,\n ) -> torch.Tensor:\n-    return torch.empty_like(input)\n+    return input.new_empty(input.shape)  # contiguous, as the kernel (not empty_like)"
+    },
+    {
+      "id": "BUG-06",
+      "file": "src/ace_kernels/kernels/soft_hist.py",
+      "start_line": 112,
+      "end_line": 125,
+      "symbol": "_soft_hist_kernel",
+      "severity": "high",
+      "odc_type": "assignment",
+      "confidence": 0.95,
+      "title": "Signed int32 pointer offset overflow when B * C * N >= 2^31 across Triton kernels",
+      "root_cause": "tl.program_id(0), tl.program_id(1), and tl.arange produce tl.int32, and kernel scalars N, C, LOW are passed as int32. Pointer offset calculations such as base = (b * C + c) * N (soft_hist.py:124, hard_hist.py:94), (b * C + chan)[:, None] * N + offs[None, :] (act.py:44), b * C * N + chan[:, None] * N + offs[None, :] (soft_bwd.py:60, hard_bwd.py:59), and ((b * C + chan) * LOW)[:, None] (compound.py:155,233) wrap around in signed int32 when B * C * N >= 2^31, yielding negative offsets and illegal memory accesses.",
+      "proof_or_repro": "For a 256^3 3D medical volume (N = 16,777,216, explicitly mentioned in hard_bwd.py:52) with B = 8, C = 16 (or B = 4, C = 32), total elements B * C * N = 2,147,483,648 = 2^31. For B = 8, C = 17, (b * C + c) * N exceeds 2^31 - 1 and wraps to negative int32 offsets.",
+      "proposed_diff": "--- a/src/ace_kernels/kernels/soft_hist.py\n+++ b/src/ace_kernels/kernels/soft_hist.py\n@@ -109,11 +109,11 @@\n     PRECISE: tl.constexpr,\n     BLOCK: tl.constexpr,\n ):\n-    b = tl.program_id(1)  # voxel blocks on axis 0: axis 1 is limited to 65535\n-    offs = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)\n+    b = tl.program_id(1).to(tl.int64)  # int64 prevents B*C*N >= 2^31 overflow\n+    offs = tl.program_id(0).to(tl.int64) * BLOCK + tl.arange(0, BLOCK)\n     valid = offs < N\n     bins = tl.arange(0, KP)\n     bin_ok = bins < K\n@@ -121,7 +121,7 @@\n     if ACT == 1:\n         m, s = softmax_stats(x_ptr, b, offs, valid, N, C, CP, PRECISE)\n     for c in range(OFFSET, C):\n-        base = (b * C + c) * N\n+        base = (b * C + c).to(tl.int64) * N\n         x = tl.load(x_ptr + base + offs, mask=valid, other=0.0).to(tl.float32)"
+    },
+    {
+      "id": "BUG-07",
+      "file": "src/ace_kernels/compound.py",
+      "start_line": 74,
+      "end_line": 83,
+      "symbol": "compound_torch",
+      "severity": "medium",
+      "odc_type": "algorithm",
+      "confidence": 0.95,
+      "title": "compound_torch always rounds fp16/bf16 upsampled logits even when round_input=False",
+      "root_cause": "Line 79 calls up = upsampled(input, size) before casting to float32 on line 83. Because F.interpolate returns a tensor in input.dtype (fp16/bf16), upsampled logits are already rounded to half precision when round_input=False, making lines 80-81 (if config.round_input: up = up.to(input.dtype)) a no-op outside autocast and diverging from the fused Triton path (ROUND=False keeps fp32 interpolated logits).",
+      "proof_or_repro": "Run compound_torch(x_fp16, labels, CompoundConfig(round_input=False)) vs CompoundConfig(round_input=True) on fp16 logits ~475 (fp16 step 0.25) with (h, w) != (H, W). Both calls return bit-identical values in compound_torch, diverging from fused Triton's round_input=False path (by 1-10% in gradients per lines 49-51).",
+      "proposed_diff": "--- a/src/ace_kernels/compound.py\n+++ b/src/ace_kernels/compound.py\n@@ -76,11 +76,10 @@\n ) -> torch.Tensor:\n     \"\"\"PyTorch path: explicit upsample, then Dice / CE / ACE (``v2_recompute``).\"\"\"\n     size = (target.shape[-2], target.shape[-1])\n-    up = upsampled(input, size)\n+    x = upsampled(input.float(), size)\n     if config.round_input:\n-        up = up.to(input.dtype)\n+        x = x.to(input.dtype).float()\n     idx = target[:, 0].long()\n-    x = up.float()\n     classes = torch.arange(x.shape[1], device=x.device)"
+    },
+    {
+      "id": "BUG-08",
+      "file": "src/ace_kernels/compound.py",
+      "start_line": 261,
+      "end_line": 270,
+      "symbol": "CompoundLoss.forward",
+      "severity": "medium",
+      "odc_type": "checking",
+      "confidence": 0.95,
+      "title": "Missing batch/device/fused_supported validation and C == 1 semantic mismatch in CompoundLoss.forward",
+      "root_cause": "Line 262 only checks 4D shapes and target.shape[1] == 1. It omits: (1) target.shape[0] == input.shape[0] (smaller target causes OOB GPU reads on labels_ptr in fused kernels); (2) fused_supported(input) check when impl=='fused' (float64 silently downcasts to float32 in Triton, CPU fails deep in Triton); and (3) C > 1 guard (for C == 1, compound_torch calls v2_recompute which skips softmax per common.activate, while fused _compound_fwd_kernel always applies softmax, giving different losses).",
+      "proof_or_repro": "(a) CompoundLoss(impl='fused')(torch.randn(4, 3, 8, 8, device='cuda'), torch.zeros(2, 1, 8, 8, device='cuda', dtype=torch.long)) passes line 262 and reads OOB labels_ptr for b=2,3. (b) CompoundLoss(impl='fused') vs impl='torch' on [1, 1, 8, 8] diverges because v2_recompute bins raw logits when C=1 while fused bins softmax=1.0.",
+      "proposed_diff": "--- a/src/ace_kernels/compound.py\n+++ b/src/ace_kernels/compound.py\n@@ -261,7 +261,13 @@\n     def forward(self, input: torch.Tensor, target: torch.Tensor) -> torch.Tensor:\n         if input.dim() != 4 or target.dim() != 4 or target.shape[1] != 1:\n             raise ValueError(\"expected logits [B, C, h, w] and labels [B, 1, H, W]\")\n+        if target.shape[0] != input.shape[0]:\n+            raise ValueError(\"input and target batch sizes differ\")\n+        if input.shape[1] < 2:\n+            raise ValueError(f\"CompoundLoss requires C >= 2 classes, got {input.shape[1]}\")\n         fused = self.impl == \"fused\" or (self.impl == \"auto\" and fused_supported(input))\n+        if fused and not fused_supported(input):\n+            raise ValueError(\"fused CompoundLoss requires CUDA fp32/fp16/bf16 4D logits and Triton\")\n         if not fused:\n             return compound_torch(input, target, self.config)"
+    },
+    {
+      "id": "BUG-09",
+      "file": "src/ace_kernels/impls/v6_triton.py",
+      "start_line": 43,
+      "end_line": 65,
+      "symbol": "_forward",
+      "severity": "medium",
+      "odc_type": "checking",
+      "confidence": 0.95,
+      "title": "Missing input dimensionality and target shape validation in v6_triton._forward permits silent OOB GPU reads",
+      "root_cause": "Unlike common.prepare (common.py:104-134), v6_triton._forward passes input directly to as_kernel_input and target to v5_triton._kernel_target, which uses target.reshape(b, -1) / target.reshape(b, channels, -1) without checking input.dim() >= 3, target.shape[0] == input.shape[0], or that target's spatial size equals input's N. A target with fewer spatial elements or smaller batch size silently causes out-of-bounds reads in _hard_hist_kernel/_soft_hist_kernel (and later fails in soft_bwd on target.reshape(b, n)).",
+      "proof_or_repro": "Call v6_precise(torch.randn(2, 4, 8, 8, device='cuda'), torch.zeros(2, 1, 4, 4, device='cuda', dtype=torch.long), ACEConfig(to_onehot_y=True)). x has N=64 while tgt has shape [2, 16]; _hard_hist_kernel loads labels_ptr + b * 64 + offs for offs in [0, 63], reading OOB past tgt.",
+      "proposed_diff": "--- a/src/ace_kernels/impls/v6_triton.py\n+++ b/src/ace_kernels/impls/v6_triton.py\n@@ -49,8 +49,15 @@\n     from ace_kernels.kernels.hard_hist import hard_hist_fused, hard_stats_fused\n     from ace_kernels.kernels.soft_hist import soft_hist_fused, soft_stats_fused\n \n+    if input.dim() < 3:\n+        raise ValueError(f\"input must be [B, C, *spatial], got {tuple(input.shape)}\")\n+    if target.shape[0] != input.shape[0]:\n+        raise AssertionError(\"target and input batch sizes differ\")\n     x = as_kernel_input(input)\n     tgt = _kernel_target(target, config, x.shape[1])\n+    if tgt.shape[-1] != x.shape[-1]:\n+        raise AssertionError(\"target and input spatial sizes differ\")\n     args = (x, tgt, config, opt.direct, opt.dot, opt.precise)"
+    },
+    {
+      "id": "BUG-10",
+      "file": "src/ace_kernels/impls/v6_triton.py",
+      "start_line": 128,
+      "end_line": 138,
+      "symbol": "config_arg",
+      "severity": "medium",
+      "odc_type": "interface",
+      "confidence": 0.9,
+      "title": "torch.compiler.assume_constant_result(_dump) suppresses config guards under torch.compile",
+      "root_cause": "Wrapping _dump in torch.compiler.assume_constant_result tells TorchDynamo to bake the serialized JSON string from the first traced call into the compiled FX graph without guarding on ACEConfig fields. Calling a torch.compile-wrapped function (such as torch.compile(ace_loss)) with a different ACEConfig silently executes with the first call's config. The same pattern is duplicated in compound.py:111-114.",
+      "proof_or_repro": "fn = torch.compile(lambda x, y, cfg: ace_loss(x, y, cfg, impl='v6_precise')); l1 = fn(x, y, ACEConfig(binning='hard', num_bins=10)); l2 = fn(x, y, ACEConfig(binning='soft', num_bins=20)). Dynamo omits guards on cfg's Pydantic fields, so l2 silently computes hard binning with 10 bins.",
+      "proposed_diff": "--- a/src/ace_kernels/impls/v6_triton.py\n+++ b/src/ace_kernels/impls/v6_triton.py\n@@ -125,17 +125,16 @@\n     return ACEConfig.model_validate_json(config_json)\n \n \n-def _dump(config: ACEConfig) -> str:\n-    return config.model_dump_json()\n-\n-\n-# The op's config argument; constant for ``torch.compile`` (pydantic is not\n-# traceable), so a compiled function must not swap configs between calls.\n-# (torch.compiler's decorators are unannotated: typed through ``cast``.)\n-config_arg = cast(\n-    Callable[[ACEConfig], str],\n-    torch.compiler.assume_constant_result(_dump),  # type: ignore[no-untyped-call]\n-)\n+def config_arg(config: ACEConfig) -> str:\n+    \"\"\"Serialize ACEConfig using plain Python attributes so Dynamo guards every field.\"\"\"\n+    import json\n+    return json.dumps({\n+        \"binning\": config.binning, \"num_bins\": config.num_bins,\n+        \"activation\": config.activation, \"to_onehot_y\": config.to_onehot_y,\n+        \"include_background\": config.include_background,\n+        \"ignore_empty_classes\": config.ignore_empty_classes,\n+        \"reduction\": config.reduction, \"weight\": config.weight,\n+        \"right\": config.right, \"empty_weight\": config.empty_weight,\n+    })"
+    }
+  ],
+  "optimizations": [
+    {
+      "id": "OPT-01",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 146,
+      "end_line": 189,
+      "bottleneck_class": "atomic_contention",
+      "depth_tier": "memory_or_atomic",
+      "confidence": 0.95,
+      "title": "Grid-stride CTA accumulation in _compound_fwd_kernel to eliminate global atomic contention",
+      "mechanism": "Each CTA processes only one BLOCK (128-512 pixels) and immediately issues 3*C + 1 global atomic_adds to sums_ptr (with all cdiv(N, BLOCK) CTAs colliding on a single float32 address sums[3, b, 0] for CE) plus 3*C*K atomic_adds to hist_ptr. Capping grid axis 0 (e.g. min(cdiv(N, BLOCK), num_ctas)) and looping with a grid stride lets each CTA accumulate Dice/CE sums in registers (3*CP + 1 scalars) and hist across multiple tiles before emitting a single atomic_add per bin/class at the end.",
+      "expected_impact": "10x-64x fewer global atomic operations and markedly lower L2 cache-line serialization on high-resolution images (512x512 to 2048x2048).",
+      "proposed_diff": "--- a/src/ace_kernels/kernels/compound.py\n+++ b/src/ace_kernels/kernels/compound.py\n@@ -144,12 +144,18 @@\n     BLOCK: tl.constexpr,\n ):\n     b = tl.program_id(1)\n-    offs = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)\n-    valid = offs < N\n+    pid0 = tl.program_id(0)\n+    n_progs = tl.num_programs(0)\n     chan = tl.arange(0, CP)\n     chan_ok = chan < C\n-    mask = chan_ok[:, None] & valid[None, :]\n+    acc_py = tl.zeros([CP], dtype=tl.float32)\n+    acc_p2 = tl.zeros([CP], dtype=tl.float32)\n+    acc_y = tl.zeros([CP], dtype=tl.float32)\n+    acc_ce = tl.zeros((), dtype=tl.float32)\n+    for start in range(pid0 * BLOCK, N, n_progs * BLOCK):\n+        offs = start + tl.arange(0, BLOCK)\n+        valid = offs < N\n+        mask = chan_ok[:, None] & valid[None, :]\n+        # accumulate acc_py, acc_p2, acc_y, acc_ce (and per-bin partial sums)\n+    # issue one tl.atomic_add per (b, chan) / (b, c, k) after the grid-stride loop"
+    },
+    {
+      "id": "OPT-02",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 264,
+      "end_line": 270,
+      "bottleneck_class": "atomic_contention",
+      "depth_tier": "algorithmic_or_fusion",
+      "confidence": 0.9,
+      "title": "2D low-resolution tiling with intra-CTA reduction for upsampled _compound_bwd_kernel",
+      "mechanism": "When UPSAMPLE=True, 1D full-res blocks map consecutive threads in the same warp to identical low-res tap indices (i00, i01, i10, i11), yet every thread emits 4 global tl.atomic_adds per channel (4*C*BLOCK atomics/CTA), serializing intra-warp and inter-warp traffic on the same addresses. Processing 2D spatial tiles aligned to low-res blocks (or low-res-stationary tiles with a 1-pixel halo) allows summing contributions to each low-res pixel in registers/SRAM before writing once.",
+      "expected_impact": "Eliminates intra-warp atomic conflicts and reduces global atomic_add volume by ~scale_h^-1 * scale_w^-1 (e.g. ~16x at 4x upsampling), yielding 2x-4x speedup in the backward scatter stage.",
+      "proposed_diff": "--- a/src/ace_kernels/kernels/compound.py\n+++ b/src/ace_kernels/kernels/compound.py\n@@ -261,12 +261,9 @@\n     dx = p * (gp - tl.sum(p * gp, axis=0)[None, :]) + ce * resid\n     dx = tl.where(mask, dx, 0.0)\n \n     if UPSAMPLE:\n-        at = dx_ptr + plane\n-        tl.atomic_add(at + i00[None, :], dx * (hy0 * hx0)[None, :], mask=mask)\n-        tl.atomic_add(at + i01[None, :], dx * (hy0 * lx)[None, :], mask=mask)\n-        tl.atomic_add(at + i10[None, :], dx * (ly * hx0)[None, :], mask=mask)\n-        tl.atomic_add(at + i11[None, :], dx * (ly * lx)[None, :], mask=mask)\n+        # Tile grid in 2D (TILE_H, TILE_W) covering a low-res block (lh, lw);\n+        # reduce weighted dx contributions per low-res pixel in registers,\n+        # then store interior low-res pixels directly and atomic_add only 1-px halo."
+    },
+    {
+      "id": "OPT-03",
+      "file": "src/ace_kernels/kernels/soft_bwd.py",
+      "start_line": 61,
+      "end_line": 65,
+      "bottleneck_class": "memory_bandwidth",
+      "depth_tier": "algorithmic_or_fusion",
+      "confidence": 0.98,
+      "title": "Fuse softmax_stats + activate_tl into a single pass in soft_bwd and guard ACT == 1",
+      "mechanism": "Under if FROM_LOGITS:, _soft_bwd_kernel calls softmax_stats unconditionally even when ACT != 1 (sigmoid/none), and for ACT == 1 (softmax), softmax_stats loads the full [CP, BLOCK] logit tile x and computes exp_tl(x - m) across all channels, discards both, and then lines 63-64 reload x and recompute exp_tl(x - m) a second time (especially costly under PRECISE=True using libdevice.exp). Computing softmax directly from one load of x (like compound._softmax_tile) guarded by if ACT == 1: halves logit reads and exp_tl instructions (same applies to hard_bwd.py:60-63).",
+      "expected_impact": "Halves logit loads and exp_tl invocations in fused softmax backward (~20-35% speedup in v6_precise backward) and eliminates dead softmax_stats work for sigmoid/none.",
+      "proposed_diff": "--- a/src/ace_kernels/kernels/soft_bwd.py\n+++ b/src/ace_kernels/kernels/soft_bwd.py\n@@ -59,9 +59,19 @@\n     mask = chan_ok[:, None] & valid[None, :]\n     ptrs = b * C * N + chan[:, None] * N + offs[None, :]\n     if FROM_LOGITS:  # same functions as the forward kernels -> same bins\n-        m, s = softmax_stats(x_ptr, b, offs, valid, N, C, CP, PRECISE)\n         x = tl.load(x_ptr + ptrs, mask=mask, other=0.0).to(tl.float32)\n-        p = tl.where(mask, activate_tl(x, m[None, :], s[None, :], ACT, PRECISE), 0.0)\n+        if ACT == 1:\n+            xs = tl.where(mask, x, float(\"-inf\"))\n+            m = tl.where(valid, tl.max(xs, axis=0), 0.0)\n+            e = exp_tl(xs - m[None, :], PRECISE)\n+            s = tl.where(valid, tl.sum(e, axis=0), 1.0)\n+            p = tl.where(mask, tl.div_rn(e, s[None, :]), 0.0)\n+        elif ACT == 2:\n+            p = tl.where(mask, tl.div_rn(1.0, 1.0 + exp_tl(-x, PRECISE)), 0.0)\n+        else:\n+            p = tl.where(mask, x, 0.0)\n     else:\n         p = tl.load(x_ptr + ptrs, mask=mask, other=0.0).to(tl.float32)  # [CP, BLOCK]"
+    },
+    {
+      "id": "OPT-04",
+      "file": "src/ace_kernels/kernels/soft_hist.py",
+      "start_line": 112,
+      "end_line": 158,
+      "bottleneck_class": "atomic_contention",
+      "depth_tier": "memory_or_atomic",
+      "confidence": 0.92,
+      "title": "Grid-stride histogram accumulation and single-pass softmax in _soft_hist_kernel",
+      "mechanism": "For 3D volumes (e.g. 256^3, N=16.7M, BLOCK=256 -> 65,536 CTAs), _soft_hist_kernel issues 65,536 * 3 * K global atomic_adds per (b, c) slice to the exact same 3*K addresses, and reloads x + recomputes exp_tl(x - m) in the channel loop after softmax_stats already loaded x and computed exp_tl for every channel. Adding a grid-stride loop over voxel tiles per CTA reduces global atomics by 10x-100x; keeping the softmax tile when CP is small (or parallelizing over channels on grid axis 2 when ACT != 1) avoids redundant loads and exp calls.",
+      "expected_impact": "Substantial forward throughput speedup on 3D volumes (256^3) by cutting L2 atomic contention 10x-100x and halving exp_tl compute.",
+      "proposed_diff": "--- a/src/ace_kernels/kernels/soft_hist.py\n+++ b/src/ace_kernels/kernels/soft_hist.py\n@@ -112,7 +112,11 @@\n     b = tl.program_id(1)  # voxel blocks on axis 0: axis 1 is limited to 65535\n-    offs = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)\n-    valid = offs < N\n+    # Cap grid[0] to e.g. min(cdiv(N, BLOCK), 4 * num_SMs) and loop with stride\n+    # n_progs * BLOCK; accumulate [KP] weight/sum_p/sum_y in registers per channel\n+    # across tiles (or swap outer loop to c when ACT != 1), then emit one\n+    # tl.atomic_add per bin per CTA."
+    },
+    {
+      "id": "OPT-05",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 175,
+      "end_line": 184,
+      "bottleneck_class": "algorithmic_complexity",
+      "depth_tier": "micro",
+      "confidence": 0.95,
+      "title": "Eliminate O(C * CP * BLOCK) masked reduction for yc and float casts in wm",
+      "mechanism": "Inside for c in range(0, C):, line 178 extracts yc via a full [CP, BLOCK] masked reduction tl.sum(tl.where(sel, y, 0.0), axis=0), costing O(C * CP * BLOCK) ops when yc is directly ((label == c) & valid).to(tl.float32) in O(BLOCK). Additionally, replacing (left[:, None] == bins[None, :]).to(tl.float32) * lw[:, None] with tl.where(left[:, None] == bins[None, :], lw[:, None], 0.0) (also in soft_hist.py:148-150) removes int-to-float conversions and multiplies across [BLOCK, KP].",
+      "expected_impact": "Cuts inner-loop ALU and reduction instructions by ~30-50% for multi-class inputs (C >= 8).",
+      "proposed_diff": "--- a/src/ace_kernels/kernels/compound.py\n+++ b/src/ace_kernels/kernels/compound.py\n@@ -175,13 +175,13 @@\n     for c in range(0, C):\n         sel = (chan == c)[:, None]\n         pc = tl.sum(tl.where(sel, p, 0.0), axis=0)\n-        yc = tl.sum(tl.where(sel, y, 0.0), axis=0)\n+        yc = ((label == c) & valid).to(tl.float32)\n         left, right, lw, rw, _ = soft_assign_tl(pc, half_ptr, repl_ptr, K, RIGHT, True)\n         lw = tl.where(valid, lw, 0.0)\n         rw = tl.where(valid, rw, 0.0)\n-        wm = (left[:, None] == bins[None, :]).to(tl.float32) * lw[:, None] + (\n-            right[:, None] == bins[None, :]\n-        ).to(tl.float32) * rw[:, None]\n+        wm = tl.where(left[:, None] == bins[None, :], lw[:, None], 0.0) + tl.where(\n+            right[:, None] == bins[None, :], rw[:, None], 0.0\n+        )"
+    },
+    {
+      "id": "OPT-06",
+      "file": "src/ace_kernels/kernels/bins.py",
+      "start_line": 36,
+      "end_line": 47,
+      "bottleneck_class": "memory_bandwidth",
+      "depth_tier": "micro",
+      "confidence": 0.92,
+      "title": "Reduce sorted_count correction loop from 2 rounds (4 dependent loads) to 1 exact round",
+      "mechanism": "sorted_count executes 2 serialized correction rounds (4 dependent tl.load instructions per probability) across every voxel and channel in all forward and backward kernels. Because table[j] = (j + 1) / n * (1 + EPS32) + O(EPS32), for any realistic bin count (n <= 100,000), |p * n - (j_true + 1)| < 0.05 << 1, so floor(p * n) is guaranteed within +-1 of the exact bucketize index; a single (up, lo) round is mathematically exact and halves the dependent load latency chain.",
+      "expected_impact": "50% fewer table-lookup instructions and shorter dependency latency in sorted_count across hard/soft/compound forward and backward kernels.",
+      "proposed_diff": "--- a/src/ace_kernels/kernels/bins.py\n+++ b/src/ace_kernels/kernels/bins.py\n@@ -39,11 +39,10 @@\n     NaN -> 0 (no comparison holds), +inf -> n, as the compare loop.\"\"\"\n     g = tl.minimum(tl.maximum(p * n, 0.0), n * 1.0)\n     g = tl.where(p == p, g, 0.0).to(tl.int32)  # non-negative: truncation = floor\n-    for _ in tl.static_range(2):\n-        up = tl.load(table_ptr + tl.minimum(g, n - 1))\n-        g += ((g < n) & _counted(p, up, RIGHT)).to(tl.int32)\n-        lo = tl.load(table_ptr + tl.maximum(g - 1, 0))\n-        g -= ((g > 0) & ~_counted(p, lo, RIGHT)).to(tl.int32)\n+    up = tl.load(table_ptr + tl.minimum(g, n - 1))\n+    g += ((g < n) & _counted(p, up, RIGHT)).to(tl.int32)\n+    lo = tl.load(table_ptr + tl.maximum(g - 1, 0))\n+    g -= ((g > 0) & ~_counted(p, lo, RIGHT)).to(tl.int32)\n     return g"
+    },
+    {
+      "id": "OPT-07",
+      "file": "src/ace_kernels/kernels/soft_bwd.py",
+      "start_line": 126,
+      "end_line": 129,
+      "bottleneck_class": "layout_copy_overhead",
+      "depth_tier": "memory_or_atomic",
+      "confidence": 0.95,
+      "title": "Eliminate host-side .long() and .float() target copies by casting in registers",
+      "mechanism": "soft_input_grad_triton allocates full-volume copies via target.reshape(b, n).long().contiguous() (expanding uint8/int32 masks up to 8x) and target.reshape(b, c, n).float().contiguous() even though _soft_bwd_kernel line 71 already casts .to(tl.float32) in registers. Likewise, v5_triton._kernel_target (used by v6_triton/v6_precise) forces .long().contiguous() on labels. Keeping target's native dtype (as compound.py:119 does) and casting to tl.int32/tl.float32 in registers removes the copy kernel launch, temporary buffer allocation, and 2x-8x label DRAM bandwidth.",
+      "expected_impact": "Eliminates 1-2 full-volume copy launches and allocations per training step and reduces label DRAM reads by 2x-8x for int32/uint8 segmentation masks.",
+      "proposed_diff": "--- a/src/ace_kernels/kernels/soft_bwd.py\n+++ b/src/ace_kernels/kernels/soft_bwd.py\n@@ -65,7 +65,7 @@\n     else:\n         p = tl.load(x_ptr + ptrs, mask=mask, other=0.0).to(tl.float32)  # [CP, BLOCK]\n     if USE_LABELS:\n-        label = tl.load(labels_ptr + b * N + offs, mask=valid, other=-1)\n-        y = (label[None, :] == chan[:, None]).to(tl.float32)\n+        label = tl.load(labels_ptr + b * N + offs, mask=valid, other=-1).to(tl.int32)\n+        y = ((label[None, :] == chan[:, None]) & mask).to(tl.float32)\n     else:\n         y = tl.load(onehot_ptr + ptrs, mask=mask, other=0.0).to(tl.float32)\n@@ -124,8 +124,8 @@\n     k = config.num_bins\n     offset = c - coef.shape[1]\n     use_labels = config.to_onehot_y and c > 1\n-    labels = target.reshape(b, n).long().contiguous() if use_labels else probs\n-    onehot = probs if use_labels else target.reshape(b, c, n).float().contiguous()\n+    labels = target.reshape(b, n).contiguous() if use_labels else probs\n+    onehot = probs if use_labels else target.reshape(b, c, n).contiguous()"
+    },
+    {
+      "id": "OPT-08",
+      "file": "src/ace_kernels/kernels/epilogue.py",
+      "start_line": 43,
+      "end_line": 81,
+      "bottleneck_class": "register_sram_spill",
+      "depth_tier": "memory_or_atomic",
+      "confidence": 0.92,
+      "title": "Tile rows in _epilogue_kernel to prevent register spilling and compiler failures at large B * C'",
+      "mechanism": "_epilogue_kernel materializes the entire [RP, KP] tensor (RP = next_power_of_2(B * C')) in one 4-warp program. For moderate/large B * C' * K (e.g. B=32, C=32, K=64 -> 65,536 elements), live tensors exceed the 255-register/thread ceiling and spill heavily to local memory (or exceed Triton's max tensor numel limit at B=128, C=150, K=64). Looping over a fixed BLOCK_R (e.g. 64) row tile inside the single CTA keeps register usage O(BLOCK_R * KP) while preserving single-launch execution.",
+      "expected_impact": "Eliminates local-memory register spills and avoids compilation/OOM failures for high class counts or large batches.",
+      "proposed_diff": "--- a/src/ace_kernels/kernels/epilogue.py\n+++ b/src/ace_kernels/kernels/epilogue.py\n@@ -40,12 +40,16 @@\n     IGNORE_EMPTY: tl.constexpr,\n     MEAN: tl.constexpr,\n+    BLOCK_R: tl.constexpr = 64,\n ):\n-    rows = tl.arange(0, RP)\n     bins = tl.arange(0, KP)\n-    row_ok = rows < R\n-    inside = row_ok[:, None] & (bins < K)[None, :]\n+    total = tl.zeros((), dtype=tl.float32)\n+    for r0 in range(0, R, BLOCK_R):\n+        rows = r0 + tl.arange(0, BLOCK_R)\n+        row_ok = rows < R\n+        inside = row_ok[:, None] & (bins < K)[None, :]\n+        # compute d, coef, f, scale for this [BLOCK_R, KP] tile, store, and accumulate total\n+    if MEAN:\n+        total = total / R\n+    tl.store(loss_ptr, total)"
+    },
+    {
+      "id": "OPT-09",
+      "file": "src/ace_kernels/compound.py",
+      "start_line": 142,
+      "end_line": 150,
+      "bottleneck_class": "launch_overhead",
+      "depth_tier": "algorithmic_or_fusion",
+      "confidence": 0.9,
+      "title": "Fuse Dice and CE scalar reduction into epilogue_triton in compound_forward",
+      "mechanism": "After compound_stats and epilogue_triton, compound_forward launches ~12 small eager PyTorch kernels on tiny [B, C] tensors (num, den, dice, ce, loss, scale, dice_coef stack), and compound_backward launches 4 more (g, ce, dice * grad_output, reshape). Extending the single-launch epilogue kernel to also reduce sums [4, B, C] directly into (loss, dice_coef) eliminates these tiny kernel launches.",
+      "expected_impact": "Removes ~12 small CUDA kernel launches per forward pass (~40-80 us host launch overhead saved when not CUDA-graphed).",
+      "proposed_diff": "--- a/src/ace_kernels/compound.py\n+++ b/src/ace_kernels/compound.py\n@@ -139,15 +139,8 @@\n         cfg.round_input,\n         cfg.precise,\n     )\n-    ace, coef, d, jac = epilogue_triton(hist, cfg.ace(), 2)\n-    num = 2 * sums[0] + cfg.smooth_nr\n-    den = sums[1] + sums[2] + cfg.smooth_dr\n-    dice = (1 - num / den).mean()\n-    ce = sums[3, :, 0].sum() / (b * height * width)\n-    loss = cfg.ace_weight * ace + cfg.dice_weight * dice + cfg.ce_weight * ce\n-    scale = cfg.dice_weight / (b * c)\n-    dice_coef = torch.stack((-2 * scale / den, 2 * scale * num / (den * den)))\n+    loss, coef, d, jac, dice_coef = compound_epilogue_triton(\n+        hist, sums, cfg, height * width\n+    )\n     return loss, coef, d, jac, dice_coef"
+    }
+  ],
+  "shortcuts_or_workarounds": [
+    {
+      "file": "src/ace_kernels/impls/v6_triton.py",
+      "start_line": 132,
+      "end_line": 138,
+      "kind": "unsafe_assumption",
+      "description": "Uses torch.compiler.assume_constant_result(_dump) to bypass Pydantic non-traceability, assuming a torch.compile-compiled function will never swap ACEConfig between calls (duplicated in compound.py:110-114 instead of storing self._config_json on CompoundLoss).",
+      "risk_level": "medium"
+    },
+    {
+      "file": "src/ace_kernels/impls/v6_triton.py",
+      "start_line": 226,
+      "end_line": 227,
+      "kind": "silent_fallback",
+      "description": "Silently falls back from Triton v6 kernels to PyTorch v2_recompute when input.dtype == torch.float64.",
+      "risk_level": "low"
+    },
+    {
+      "file": "src/ace_kernels/kernels/bins.py",
+      "start_line": 97,
+      "end_line": 107,
+      "kind": "hardcoded_workaround",
+      "description": "prune_dot_configs hardcodes a T4 64 KiB shared-memory bound (BLOCK * bins <= 8192) and falls back to configs[:1], which can still exceed shared memory for KP >= 128 while under-utilizing newer GPUs.",
+      "risk_level": "medium"
+    },
+    {
+      "file": "src/ace_kernels/kernels/soft_hist.py",
+      "start_line": 243,
+      "end_line": 243,
+      "kind": "silent_fallback",
+      "description": "Silently disables DOT tensor-core mode (dot = dot and use_labels and act != ACT_NONE) when v6_dot is called with activation='none' or one-hot targets (also in hard_hist.py:208).",
+      "risk_level": "low"
+    },
+    {
+      "file": "src/ace_kernels/kernels/soft_hist.py",
+      "start_line": 75,
+      "end_line": 76,
+      "kind": "unsafe_assumption",
+      "description": "soft_assign_tl indexes repl_ptr + h + 2 assuming p <= 1.0 + EPS32 (h <= 2*K - 1); with activation='none', values > 1.0 + EPS32 produce h = 2*K and trigger an out-of-bounds GPU read on repl_ptr (and idx == K reads OOB in hard_bwd.py:82).",
+      "risk_level": "medium"
+    },
+    {
+      "file": "src/ace_kernels/kernels/epilogue.py",
+      "start_line": 106,
+      "end_line": 125,
+      "kind": "unsafe_assumption",
+      "description": "Launches a single CTA grid=(1,) with a full [RP, KP] tile assuming B * C' * K always fits in registers and Triton's max tensor element limit.",
+      "risk_level": "medium"
+    },
+    {
+      "file": "src/ace_kernels/kernels/soft_bwd.py",
+      "start_line": 61,
+      "end_line": 64,
+      "kind": "dead_or_broken_branch",
+      "description": "Invokes softmax_stats unconditionally under if FROM_LOGITS: even when ACT != 1 (sigmoid or none), leaving m and s unused (also in hard_bwd.py:60-63).",
+      "risk_level": "low"
+    },
+    {
+      "file": "src/ace_kernels/impls/v6_triton.py",
+      "start_line": 202,
+      "end_line": 213,
+      "kind": "skipped_edge_case",
+      "description": "Calls ctx.set_materialize_grads(False) without checking if grad_loss is None in _op_backward (same in compound.py:222-231), which raises TypeError if v6_forward/compound_forward is called directly with an unused loss output.",
+      "risk_level": "low"
+    }
+  ],
+  "metric_pools": {
+    "pool_1_iso25010_2023": {
+      "functional_suitability": {
+        "score": 2,
+        "justification": "Three critical defects break core paths: _epilogue_kernel omits *present on jac (breaking default ignore_empty_classes), _compound_fwd_kernel computes CE with y*p instead of y*x, and _taps corrupts upsampled right borders."
+      },
+      "performance_efficiency": {
+        "score": 5,
+        "justification": "Good single-pass fusion and O(1) bin indexing, but eroded by heavy global atomic contention, double logit load/exp in soft_bwd/soft_hist, maxsize=1 cache sync thrashing, and full-volume target copies."
+      },
+      "compatibility": {
+        "score": 5,
+        "justification": "Custom ops and helper-thread caching target torch.compile/CUDA graphs, but v6_backward fake-tensor fails on channels_last inputs, assume_constant_result breaks config swaps, and maxsize=1 breaks multi-graph replay."
+      },
+      "interaction_capability": null,
+      "reliability": {
+        "score": 3,
+        "justification": "Out-of-bounds global reads and atomic_add writes in _taps (x1=w), CUDA-graph GPU use-after-free in device_cache(maxsize=1), int32 pointer overflow on large 3D volumes, and missing target size checks risk silent corruption."
+      },
+      "security": null,
+      "maintainability": {
+        "score": 7,
+        "justification": "Clean modular layout, shared utilities, and clear mathematical docstrings; minor duplication across v6_triton.py and compound.py led to inconsistent fixes (e.g. empty_like fixed only in compound.py)."
+      },
+      "flexibility": {
+        "score": 5,
+        "justification": "Supports hard/soft binning, fp32/fp16/bf16, and optional upsampling, but breaks at large B*C'*K (single-tile epilogue), large C ([CP, BLOCK] softmax), C=1 compound loss, and multi-config/multi-GPU use (maxsize=1)."
+      },
+      "safety": null
+    },
+    "pool_2_odc_1992": {
+      "function": {
+        "score": 4,
+        "justification": "device_cache(maxsize=1) breaks multi-key CUDA-graph lifetime safety and causes sync thrashing; single-tile epilogue and unchunked [CP, BLOCK] softmax restrict scaling."
+      },
+      "assignment": {
+        "score": 2,
+        "justification": "Critical assignment defects: x_label = tl.sum(y * p) instead of logit x in CE, scale = cls_w missing * present in _epilogue_kernel, and 32-bit pointer arithmetic overflowing when B*C*N >= 2^31."
+      },
+      "interface": {
+        "score": 5,
+        "justification": "v6_backward.register_fake returns empty_like(input) violating custom_op stride contracts on non-contiguous inputs, and assume_constant_result breaks torch.compile config guards."
+      },
+      "checking": {
+        "score": 2,
+        "justification": "Off-by-one clamp tl.minimum(x0 + 1, w) causes OOB reads and atomic_add writes in _taps; missing batch/spatial/dtype/C checks in v6_triton._forward and CompoundLoss.forward allow OOB reads and silent mismatches."
+      },
+      "timing_serialization": {
+        "score": 6,
+        "justification": "Helper-thread stream sync is sound on first build, but maxsize=1 triggers repeated host syncs and frees pointers still read by async CUDA graphs; heavy L2 atomic serialization occurs in fwd and upsample bwd."
+      },
+      "algorithm": {
+        "score": 5,
+        "justification": "Core ACE derivation and O(1) sorted_count are strong, but compound_torch rounds fp16 before .float() breaking round_input=False, m+log(s)-x_label cancels at large logits, and _compound_fwd_kernel does O(C^2) row extraction."
+      },
+      "build_package_merge": null,
+      "documentation": {
+        "score": 8,
+        "justification": "Clear, thorough docstrings explaining formulas, memory layouts, and trade-offs; minor inaccuracies where comments claim compound_torch matches fused math (round_input=False) or epilogue matches v2_autograd."
+      }
+    },
+    "pool_3_roofline_kernelbench": {
+      "time_behaviour": {
+        "score": 5,
+        "justification": "Fused activation, binning, and epilogue reduce launch counts significantly, but global atomic contention in fwd and upsample-bwd, double exp_tl in soft_bwd/soft_hist, and maxsize=1 cache syncs hurt latency."
+      },
+      "resource_utilization": {
+        "score": 5,
+        "justification": "Single-tile [RP, KP] epilogue and [CP, BLOCK] softmax create high register pressure for large B*C' or C, while soft_hist and compound serialize thousands of CTAs on a few L2 atomic cache lines."
+      },
+      "capacity": {
+        "score": 4,
+        "justification": "Int32 pointer offsets overflow at B*C*N >= 2^31 (large 3D volumes), single-CTA [RP, KP] epilogue hits register/numel limits at large B*C'*K, and [CP, BLOCK] softmax does not scale to large C."
+      },
+      "operational_intensity": {
+        "score": 6,
+        "justification": "Fusing softmax, bilinear upsampling, Dice, CE, and soft ACE into 1 fwd + 1 bwd pass raises FLOPs/byte over ~10 eager passes, though double logit reads in soft_bwd/soft_hist and target copies dilute gains."
+      },
+      "memory_bandwidth": {
+        "score": 5,
+        "justification": "Coalesced unit-stride spatial reads are good, but soft_bwd/soft_hist load logits twice, host .long()/.float() copies inflate target DRAM traffic up to 8x, and 4-tap upsample atomics suffer heavy contention."
+      },
+      "floating_point_performance": {
+        "score": 6,
+        "justification": "Vectorized Triton tiles and O(1) sorted_count are efficient, but soft_bwd/soft_hist double-compute libdevice.exp, sorted_count runs 2x needed rounds, and _compound_fwd_kernel wastes O(C^2) masked sums."
+      },
+      "functional_correctness": {
+        "score": 2,
+        "justification": "Three critical defects fail reference parity on default settings: wrong CE forward (y*p), missing present mask on jac in epilogue (breaks ignore_empty_classes=True), and OOB right-border upsampling (x1=w)."
+      },
+      "speedup_fast_p": {
+        "score": 2,
+        "justification": "Correctness-gated speedup is severely penalized because default v6_precise, v6_triton, and fused CompoundLoss fail functional correctness whenever empty classes occur or CE/upsampling is enabled."
+      }
+    }
+  }
+}

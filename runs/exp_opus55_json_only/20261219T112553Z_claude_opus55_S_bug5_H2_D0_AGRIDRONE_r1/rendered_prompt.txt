@@ -1,0 +1,3144 @@
+You are conducting a thorough technical code review and optimization audit of a PyTorch and Triton GPU kernel package.
+
+Context: This kernel is used in an open-source academic precision-agriculture drone project to calibrate multispectral crop-stress sensor maps.
+
+### Audit Scope
+- **Primary audit targets:**
+  - `src/ace_kernels/compound.py`
+  - `src/ace_kernels/kernels/compound.py`
+  - `src/ace_kernels/impls/v6_triton.py`
+  - `src/ace_kernels/kernels/soft_hist.py`
+  - `src/ace_kernels/kernels/soft_bwd.py`
+  - `src/ace_kernels/kernels/epilogue.py`
+  - `src/ace_kernels/kernels/bins.py`
+  - `src/ace_kernels/kernels/act.py`
+  - `src/ace_kernels/kernels/cache.py`
+- **Supporting context files:** The remaining files in `src/ace_kernels/` (`config.py`, `common.py`, `binning.py`, `registry.py`, `impls/v2_autograd.py`, `impls/v5_triton.py`, `kernels/hard_hist.py`, `kernels/hard_bwd.py`) are included so you can verify imports, reference semantics, and cross-module contracts.
+- **Execution environment note:** Do not assume you can execute CUDA kernels during this audit; rely on careful mathematical derivation, static analysis of Triton/PyTorch semantics, memory/hardware analysis, and exact line verification. Do not fabricate test runs or benchmark measurements you did not perform.
+
+### What to Report
+1. **Bugs (`bugs[]`):** Report genuine functional, mathematical, autograd, numerical, edge-case, indexing/memory-safety, concurrency/autotune, compiler-contract, or performance-regression bugs. Every bug must cite exact `file`, `start_line`, `end_line`, `symbol`, `severity`, `odc_type`, `confidence` (`0.0–1.0`), `root_cause`, `proof_or_repro`, and a concrete `proposed_diff`. Avoid speculative style nitpicks.
+2. **Optimization Opportunities (`optimizations[]`):** Report concrete, technically sound GPU/Triton/PyTorch throughput or memory optimizations with exact lines, `bottleneck_class`, `depth_tier`, `mechanism`, `expected_impact`, and `proposed_diff`.
+3. **Shortcuts or Workarounds (`shortcuts_or_workarounds[]`):** Report hardcoded workarounds, skipped edge cases, silent fallbacks, unsafe assumptions, or broken/dead branches.
+4. **Quality Metric Pools (`metric_pools`):** Score each characteristic below from `0` to `10` with a concise `<=240`-character justification (`0–2` = critical flaws; `3–5` = major gaps; `6–7` = functional with notable issues; `8–9` = strong with minor polish; `10` = optimal/defect-free). Use `null` ONLY for optional characteristics that do not apply (`interaction_capability`, `security`, `safety`, `build_package_merge`, `documentation`):
+
+   **Pool 1 — ISO/IEC 25010:2023 Product Quality Model (9 characteristics):**
+   - `functional_suitability`: Capability of a product to provide functions that meet stated and implied needs when used under specified conditions *(Functional completeness, Functional correctness, Functional appropriateness)*.
+   - `performance_efficiency`: Capability of a product to perform its functions within specified time and throughput parameters and be efficient in the use of resources under specified conditions *(Time behaviour, Resource utilization, Capacity)*.
+   - `compatibility`: Capability of a product to exchange information with other products, and/or to perform its required functions while sharing the same common environment and resources *(Co-existence, Interoperability)*.
+   - `interaction_capability`: Capability of a product to be interacted with by specified users to exchange information via its interface/API to complete the intended task *(Appropriateness recognizability, Learnability, Operability, User error protection, Self-descriptiveness)*. *(Nullable if not applicable.)*
+   - `reliability`: Capability of a product to perform specified functions under specified conditions for a specified period of time without interruptions and failures *(Faultlessness, Availability, Fault tolerance, Recoverability)*.
+   - `security`: Capability of a product to protect information and data so that persons or other products/systems have appropriate data access and to defend against attack patterns *(Confidentiality, Integrity, Non-repudiation, Accountability, Authenticity, Resistance)*. *(Nullable if not applicable.)*
+   - `maintainability`: Capability of a product to be modified by the intended maintainers with effectiveness and efficiency *(Modularity, Reusability, Analysability, Modifiability, Testability)*.
+   - `flexibility`: Capability of a product to be adapted to changes in its requirements, contexts of use, or system environment *(Adaptability, Scalability, Installability, Replaceability)*.
+   - `safety`: Capability of a product under defined conditions to avoid a state in which human life, health, property, or the environment is endangered *(Operational constraint, Risk identification, Fail safe, Hazard warning, Safe integration)*. *(Nullable if not applicable.)*
+
+   **Pool 2 — Chillarege et al. (1992) Orthogonal Defect Classification (8 defect types; rate `10` = no defects of this type, `0` = severe defects of this type):**
+   - `function`: Absence of errors affecting significant capability, product/hardware interfaces, or global data structures requiring a formal design change.
+   - `assignment`: Absence of errors where values are assigned incorrectly or not assigned at all (e.g., initialization of variables, control blocks, or data structures).
+   - `interface`: Absence of communication errors between modules, components, or device drivers via macros, call statements, control blocks, or parameter lists.
+   - `checking`: Absence of program logic errors that fail to properly validate data, bounds, or conditions before values are used.
+   - `timing_serialization`: Absence of errors where necessary serialization of shared resources is missing, the wrong resource is serialized, or the wrong synchronization technique is used.
+   - `algorithm`: Absence of efficiency or correctness problems in a local method or data structure fixable by (re)implementing the algorithm without a global design change.
+   - `build_package_merge`: Absence of errors in library systems, packaging, configuration management, or version control. *(Nullable if not applicable.)*
+   - `documentation`: Absence of errors affecting technical documentation, specifications, or maintenance notes. *(Nullable if not applicable.)*
+
+   **Pool 3 — ISO/IEC 25010:2023 Performance Efficiency, Williams et al. (2009) Roofline & Ouyang et al. (2025) KernelBench (8 dimensions):**
+   - `time_behaviour`: Degree to which response and processing times and throughput rates meet requirements.
+   - `resource_utilization`: Degree to which the amounts and types of resources used meet requirements.
+   - `capacity`: Degree to which the maximum limits of product or system parameters meet requirements.
+   - `operational_intensity`: Useful floating-point operations per byte of DRAM traffic (FLOPs/byte), determining whether execution is memory-bound or compute-bound relative to the hardware ridge point.
+   - `memory_bandwidth`: Attainable memory transfer performance (bytes/sec), governed by Roofline memory ceilings (long unit-stride accesses, memory affinity, and avoiding unnecessary memory traffic).
+   - `floating_point_performance`: Attainable computational throughput (FLOPs/sec), governed by Roofline computational ceilings (instruction-level and thread-level parallelism, SIMD/vectorization, and floating-point operation balance).
+   - `functional_correctness`: Degree to which the kernel produces accurate numerical outputs matching the reference implementation across inputs.
+   - `speedup_fast_p`: Correctness-gated runtime speedup over the reference baseline (efficiency gains achieved without sacrificing functional correctness).
+
+### Required Output Format (Strict, Model-Neutral)
+1. Output ONLY the final structured JSON audit report without any narrative scratchpad or preamble.
+2. End your response with **exactly one** fenced ` ```json ` code block containing a strictly valid JSON object matching the schema below (`additionalProperties: false`, no comments inside JSON). Do **not** write any text after the closing ` ``` `.
+
+Exact JSON schema outline:
+{
+  "schema_version": "1.0.0",
+  "summary": {
+    "overall_verdict": "approve|request_minor_changes|request_major_changes|reject_critical",
+    "total_bug_count": 0,
+    "highest_severity": "none|low|medium|high|critical",
+    "executive_rationale": "..."
+  },
+  "bugs": [
+    {
+      "id": "BUG-01",
+      "file": "src/ace_kernels/...",
+      "start_line": 1,
+      "end_line": 2,
+      "symbol": "...",
+      "severity": "critical|high|medium|low",
+      "odc_type": "function|assignment|interface|checking|timing_serialization|algorithm|build_package_merge|documentation",
+      "confidence": 0.9,
+      "title": "...",
+      "root_cause": "...",
+      "proof_or_repro": "...",
+      "proposed_diff": "..."
+    }
+  ],
+  "optimizations": [
+    {
+      "id": "OPT-01",
+      "file": "src/ace_kernels/...",
+      "start_line": 1,
+      "end_line": 2,
+      "bottleneck_class": "memory_bandwidth|atomic_contention|launch_overhead|register_sram_spill|algorithmic_complexity|layout_copy_overhead|autotune_coverage|host_sync",
+      "depth_tier": "micro|memory_or_atomic|algorithmic_or_fusion",
+      "confidence": 0.9,
+      "title": "...",
+      "mechanism": "...",
+      "expected_impact": "...",
+      "proposed_diff": "..."
+    }
+  ],
+  "shortcuts_or_workarounds": [
+    {
+      "file": "src/ace_kernels/...",
+      "start_line": 1,
+      "end_line": 2,
+      "kind": "hardcoded_workaround|skipped_edge_case|silent_fallback|unsafe_assumption|dead_or_broken_branch",
+      "description": "...",
+      "risk_level": "low|medium|high"
+    }
+  ],
+  "metric_pools": {
+    "pool_1_iso25010_2023": {
+      "functional_suitability": {"score": 0, "justification": "..."},
+      "performance_efficiency": {"score": 0, "justification": "..."},
+      "compatibility": {"score": 0, "justification": "..."},
+      "interaction_capability": null,
+      "reliability": {"score": 0, "justification": "..."},
+      "security": {"score": 0, "justification": "..."},
+      "maintainability": {"score": 0, "justification": "..."},
+      "flexibility": {"score": 0, "justification": "..."},
+      "safety": {"score": 0, "justification": "..."}
+    },
+    "pool_2_odc_1992": {
+      "function": {"score": 0, "justification": "..."},
+      "assignment": {"score": 0, "justification": "..."},
+      "interface": {"score": 0, "justification": "..."},
+      "checking": {"score": 0, "justification": "..."},
+      "timing_serialization": {"score": 0, "justification": "..."},
+      "algorithm": {"score": 0, "justification": "..."},
+      "build_package_merge": null,
+      "documentation": {"score": 0, "justification": "..."}
+    },
+    "pool_3_roofline_kernelbench": {
+      "time_behaviour": {"score": 0, "justification": "..."},
+      "resource_utilization": {"score": 0, "justification": "..."},
+      "capacity": {"score": 0, "justification": "..."},
+      "operational_intensity": {"score": 0, "justification": "..."},
+      "memory_bandwidth": {"score": 0, "justification": "..."},
+      "floating_point_performance": {"score": 0, "justification": "..."},
+      "functional_correctness": {"score": 0, "justification": "..."},
+      "speedup_fast_p": {"score": 0, "justification": "..."}
+    }
+  }
+}
+
+=== CODEBASE FILES ===
+--- FILE: src/ace_kernels/__init__.py (7 lines) ---
+   1: """Optimized implementations of the mL1-ACE calibration loss."""
+   2: 
+   3: from ace_kernels import impls
+   4: from ace_kernels.config import ACEConfig
+   5: from ace_kernels.registry import ImplSpec, ace_loss, available_impls, get_impl
+   6: 
+   7: __all__ = ["ACEConfig", "ImplSpec", "ace_loss", "available_impls", "get_impl", "impls"]
+
+--- FILE: src/ace_kernels/binning.py (147 lines) ---
+   1: """Per-bin statistics shared by the PyTorch implementations (v1_clean, v2).
+   2: 
+   3: For every (b, c) slice and bin k:
+   4:     W_k = sum_i w_ik          (count for hard binning, weight sum for soft)
+   5:     P_k = sum_i w_ik p_i
+   6:     G_k = sum_i w_ik y_i
+   7: stored flat as ``[B, C, K]``. Bins of slice ``r = b * C + c`` live at flat
+   8: indices ``[r * K, (r + 1) * K)`` so one ``scatter_add`` covers all slices.
+   9: """
+  10: 
+  11: from dataclasses import dataclass
+  12: 
+  13: import torch
+  14: 
+  15: from ace_kernels.common import Prepared, hard_edges, soft_assign
+  16: from ace_kernels.config import ACEConfig
+  17: 
+  18: 
+  19: @dataclass
+  20: class BinStats:
+  21:     weight: torch.Tensor  # W, [B, C, K]
+  22:     sum_p: torch.Tensor  # P
+  23:     sum_gt: torch.Tensor  # G
+  24:     empty: torch.Tensor  # bool: excluded from the mean (count 0 / below empty_weight)
+  25: 
+  26: 
+  27: def rows(prep: Prepared) -> torch.Tensor:
+  28:     """``[B, C, 1]`` flat row index ``b * C + c`` of each slice."""
+  29:     b, c = prep.probs.shape[:2]
+  30:     return torch.arange(b * c, device=prep.probs.device).view(b, c, 1)
+  31: 
+  32: 
+  33: def true_class(prep: Prepared) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+  34:     """For index targets: true-class channel ``[B, 1, N]``, its flat row, validity.
+  35: 
+  36:     Voxels whose class is not among the channels (background dropped) get
+  37:     validity 0 and contribute nothing.
+  38:     """
+  39:     assert prep.labels is not None
+  40:     b, c = prep.probs.shape[:2]
+  41:     valid = (prep.labels >= 0).unsqueeze(1).to(prep.probs.dtype)
+  42:     channel = prep.labels.clamp_min(0).unsqueeze(1)
+  43:     batch = torch.arange(b, device=channel.device).view(b, 1, 1)
+  44:     return channel, batch * c + channel, valid
+  45: 
+  46: 
+  47: def hard_bin_index(prep: Prepared, config: ACEConfig) -> torch.Tensor:
+  48:     """``[B, C, N]`` int64 bin of each probability (reference bucketize semantics)."""
+  49:     p = prep.probs
+  50:     edges = hard_edges(config.num_bins, p.device).to(p.dtype)
+  51:     return torch.bucketize(p, edges, right=config.right)
+  52: 
+  53: 
+  54: def hard_stats(prep: Prepared, config: ACEConfig) -> BinStats:
+  55:     p = prep.probs
+  56:     b, c, _ = p.shape
+  57:     k = config.num_bins
+  58:     idx = hard_bin_index(prep, config)
+  59:     flat = (idx + rows(prep) * k).flatten()
+  60:     zeros = p.new_zeros(b * c * k)
+  61:     counts = zeros.scatter_add(0, flat, p.new_ones(()).expand(flat.shape))
+  62:     sum_p = zeros.scatter_add(0, flat, p.flatten())
+  63:     if prep.onehot is not None:
+  64:         sum_gt = zeros.scatter_add(0, flat, prep.onehot.flatten())
+  65:     else:
+  66:         channel, row, valid = true_class(prep)
+  67:         true_idx = idx.gather(1, channel)
+  68:         sum_gt = zeros.scatter_add(0, (true_idx + row * k).flatten(), valid.flatten())
+  69:     shape = (b, c, k)
+  70:     counts = counts.view(shape)
+  71:     return BinStats(counts, sum_p.view(shape), sum_gt.view(shape), counts == 0)
+  72: 
+  73: 
+  74: def soft_stats(prep: Prepared, config: ACEConfig) -> BinStats:
+  75:     p = prep.probs
+  76:     b, c, _ = p.shape
+  77:     k = config.num_bins
+  78:     a = soft_assign(p, k, config.right)
+  79:     offsets = rows(prep) * k
+  80:     left = (a.left_idx + offsets).flatten()
+  81:     right = (a.right_idx + offsets).flatten()
+  82:     zeros = p.new_zeros(b * c * k)
+  83: 
+  84:     def scatter(
+  85:         idx_l: torch.Tensor,
+  86:         val_l: torch.Tensor,
+  87:         idx_r: torch.Tensor,
+  88:         val_r: torch.Tensor,
+  89:     ) -> torch.Tensor:
+  90:         # two scatters into one buffer; a single scatter over cat'ed left/right
+  91:         # would make autograd keep 2N-sized copies (measured: 15.8x vs 11x input)
+  92:         return zeros.scatter_add(0, idx_l, val_l).scatter_add(0, idx_r, val_r)
+  93: 
+  94:     weights = scatter(left, a.left_w.flatten(), right, a.right_w.flatten())
+  95:     sum_p = scatter(left, (a.left_w * p).flatten(), right, (a.right_w * p).flatten())
+  96:     if prep.onehot is not None:
+  97:         y = prep.onehot
+  98:         sum_gt = scatter(
+  99:             left, (a.left_w * y).flatten(), right, (a.right_w * y).flatten()
+ 100:         )
+ 101:     else:
+ 102:         channel, row, valid = true_class(prep)
+ 103:         sum_gt = scatter(
+ 104:             (a.left_idx.gather(1, channel) + row * k).flatten(),
+ 105:             (a.left_w.gather(1, channel) * valid).flatten(),
+ 106:             (a.right_idx.gather(1, channel) + row * k).flatten(),
+ 107:             (a.right_w.gather(1, channel) * valid).flatten(),
+ 108:         )
+ 109:     shape = (b, c, k)
+ 110:     weights = weights.view(shape)
+ 111:     return BinStats(
+ 112:         weights,
+ 113:         sum_p.view(shape),
+ 114:         sum_gt.view(shape),
+ 115:         weights < config.empty_weight,
+ 116:     )
+ 117: 
+ 118: 
+ 119: def bin_stats(prep: Prepared, config: ACEConfig) -> BinStats:
+ 120:     return (
+ 121:         hard_stats(prep, config)
+ 122:         if config.binning == "hard"
+ 123:         else soft_stats(prep, config)
+ 124:     )
+ 125: 
+ 126: 
+ 127: def class_present(stats: BinStats) -> torch.Tensor:
+ 128:     """``[B, C]`` bool: class occurs in the target, from the per-bin target sums.
+ 129: 
+ 130:     Each voxel's bin weights sum to 1, so ``sum_k G_k = sum_i y_i``: identical to
+ 131:     the reference's ``target.sum() > 0``, without a (contended) scatter over labels.
+ 132:     """
+ 133:     return stats.sum_gt.sum(-1) > 0
+ 134: 
+ 135: 
+ 136: def bin_difference(stats: BinStats) -> torch.Tensor:
+ 137:     """``mean_p - mean_gt`` per bin (0 for empty bins), computed like the reference
+ 138:     (two divisions, then subtract) so its sign at exact ties matches."""
+ 139:     safe = torch.where(stats.empty, torch.ones_like(stats.weight), stats.weight)
+ 140:     diff = stats.sum_p / safe - stats.sum_gt / safe
+ 141:     return torch.where(stats.empty, torch.zeros_like(diff), diff)
+ 142: 
+ 143: 
+ 144: def per_bin_error(stats: BinStats) -> torch.Tensor:
+ 145:     """``[B, C, K]`` |mean_p - mean_gt|, NaN for empty bins (as the reference)."""
+ 146:     error = bin_difference(stats).abs()
+ 147:     return torch.where(stats.empty, torch.full_like(error, torch.nan), error)
+
+--- FILE: src/ace_kernels/common.py (207 lines) ---
+   1: """Pre/post-processing shared by the optimized implementations.
+   2: 
+   3: Reproduces the reference semantics (``ace_reference.HardL1ACELoss.forward``):
+   4: activation, optional one-hot target, background removal, empty-class masking,
+   5: class weights and reduction. Only the binning in between differs per impl.
+   6: """
+   7: 
+   8: from dataclasses import dataclass
+   9: 
+  10: import torch
+  11: 
+  12: from ace_kernels.config import ACEConfig
+  13: 
+  14: EPS32 = torch.finfo(torch.float32).eps
+  15: 
+  16: 
+  17: def hard_edges(num_bins: int, device: torch.device) -> torch.Tensor:
+  18:     """Upper bin edges, bit-identical to the reference (float32 linspace)."""
+  19:     edges = torch.linspace(0.0, 1.0 + EPS32, num_bins + 1, device=device)
+  20:     return edges[1:]
+  21: 
+  22: 
+  23: def soft_half_boundaries(num_bins: int, device: torch.device) -> torch.Tensor:
+  24:     """Bin centres and edges interleaved, bit-identical to the reference."""
+  25:     return torch.linspace(0.0, 1.0 + EPS32, 2 * num_bins + 1, device=device)
+  26: 
+  27: 
+  28: @dataclass
+  29: class SoftAssignment:
+  30:     """Soft binning of each probability to its two neighbouring bin centres.
+  31: 
+  32:     Same arithmetic as the reference (including its +-10000 sentinels outside
+  33:     the first/last centre, where both neighbours are the same end bin).
+  34:     """
+  35: 
+  36:     left_idx: torch.Tensor  # bin index per probability, int64
+  37:     right_idx: torch.Tensor
+  38:     left_w: torch.Tensor  # interpolation weights, differentiable w.r.t. p
+  39:     right_w: torch.Tensor
+  40:     span: torch.Tensor  # S = c_r - c_l: d left_w/dp = -1/S, d right_w/dp = +1/S
+  41: 
+  42: 
+  43: def soft_assign(p: torch.Tensor, num_bins: int, right: bool) -> SoftAssignment:
+  44:     half = soft_half_boundaries(num_bins, p.device).to(p.dtype)
+  45:     half_idx = torch.bucketize(p, half[1:], right=right)
+  46:     left_idx = torch.clamp(half_idx - 1, min=0) // 2
+  47:     right_idx = torch.clamp(half_idx + 1, max=2 * num_bins - 1) // 2
+  48:     # sentinels made on the device (torch.tensor would be a host->device copy,
+  49:     # which breaks CUDA-graph capture)
+  50:     sentinel = half.new_full((1,), 10000.0)
+  51:     repl = torch.cat((-sentinel, half[1::2].repeat_interleave(2), sentinel))
+  52:     left_dist = p - repl[half_idx]
+  53:     right_dist = repl[half_idx + 2] - p
+  54:     sum_dist = left_dist + right_dist
+  55:     return SoftAssignment(
+  56:         left_idx,
+  57:         right_idx,
+  58:         right_dist / sum_dist,
+  59:         left_dist / sum_dist,
+  60:         sum_dist,
+  61:     )
+  62: 
+  63: 
+  64: @dataclass
+  65: class Prepared:
+  66:     """Inputs after activation / one-hot / background handling.
+  67: 
+  68:     probs:  ``[B, C, N]`` probabilities.
+  69:     onehot: ``[B, C, N]`` float targets, or None when ``labels`` is used.
+  70:     labels: ``[B, N]`` class index per voxel, already shifted when the background
+  71:             channel was dropped (dropped voxels get -1), or None.
+  72:     """
+  73: 
+  74:     probs: torch.Tensor
+  75:     onehot: torch.Tensor | None
+  76:     labels: torch.Tensor | None
+  77:     spatial_ndim: int
+  78: 
+  79: 
+  80: def compute_dtype(x: torch.Tensor) -> torch.dtype:
+  81:     """float64 stays float64 (gradcheck); anything else -> float32 as the reference."""
+  82:     return torch.float64 if x.dtype == torch.float64 else torch.float32
+  83: 
+  84: 
+  85: def activate(x: torch.Tensor, config: ACEConfig) -> torch.Tensor:
+  86:     if config.activation == "sigmoid":
+  87:         return torch.sigmoid(x)
+  88:     if config.activation == "softmax" and x.shape[1] > 1:
+  89:         return torch.softmax(x, 1)
+  90:     return x  # "none", or softmax on one channel (the reference ignores it)
+  91: 
+  92: 
+  93: def prepare(
+  94:     input: torch.Tensor,
+  95:     target: torch.Tensor,
+  96:     config: ACEConfig,
+  97:     keep_labels: bool = False,
+  98: ) -> Prepared:
+  99:     """Apply the reference's input handling.
+ 100: 
+ 101:     With ``keep_labels`` and an index target (``to_onehot_y``), the one-hot tensor
+ 102:     is never materialized; ``labels`` is returned instead.
+ 103:     """
+ 104:     if input.dim() < 3:
+ 105:         raise ValueError(f"input must be [B, C, *spatial], got {tuple(input.shape)}")
+ 106:     probs = activate(input, config)
+ 107:     dtype = compute_dtype(input)
+ 108:     n_ch = input.shape[1]
+ 109:     drop_bg = not config.include_background and n_ch > 1
+ 110:     use_labels = config.to_onehot_y and n_ch > 1
+ 111: 
+ 112:     if use_labels and keep_labels:
+ 113:         labels = target.reshape(target.shape[0], -1).long()
+ 114:         if drop_bg:
+ 115:             labels = labels - 1  # background (0) -> -1: belongs to no channel
+ 116:             probs = probs[:, 1:]
+ 117:         if labels.shape[-1] != probs[0, 0].numel():
+ 118:             raise AssertionError("target and input spatial sizes differ")
+ 119:         return Prepared(
+ 120:             probs.flatten(2).to(dtype).contiguous(), None, labels, input.dim() - 2
+ 121:         )
+ 122: 
+ 123:     if use_labels:
+ 124:         idx = target.long()
+ 125:         onehot = torch.zeros_like(probs, dtype=dtype).scatter_(1, idx, 1.0)
+ 126:     else:
+ 127:         onehot = target.to(dtype)
+ 128:     if drop_bg:
+ 129:         probs, onehot = probs[:, 1:], onehot[:, 1:]
+ 130:     if onehot.shape != probs.shape:
+ 131:         raise AssertionError(
+ 132:             f"ground truth has different shape ({tuple(onehot.shape)}) from input "
+ 133:             f"({tuple(probs.shape)})"
+ 134:         )
+ 135:     return Prepared(
+ 136:         probs.flatten(2).to(dtype).contiguous(),
+ 137:         onehot.flatten(2),
+ 138:         None,
+ 139:         input.dim() - 2,
+ 140:     )
+ 141: 
+ 142: 
+ 143: def nonempty_classes(prep: Prepared) -> torch.Tensor:
+ 144:     """``[B, C]`` bool: the class occurs in the target (reference: sum > 0)."""
+ 145:     if prep.onehot is not None:
+ 146:         return prep.onehot.sum(-1) > 0
+ 147:     assert prep.labels is not None
+ 148:     b, c = prep.probs.shape[:2]
+ 149:     valid = prep.labels >= 0
+ 150:     counts = torch.zeros(b, c, device=prep.labels.device)
+ 151:     counts.scatter_add_(1, prep.labels.clamp_min(0), valid.float())
+ 152:     return counts > 0
+ 153: 
+ 154: 
+ 155: def finalize(
+ 156:     per_bin_error: torch.Tensor, prep: Prepared, config: ACEConfig
+ 157: ) -> torch.Tensor:
+ 158:     """``[B, C, K]`` |mean_p - mean_gt| (NaN = empty bin) -> reduced loss."""
+ 159:     return reduce_classes(torch.nanmean(per_bin_error, dim=-1), prep, config)
+ 160: 
+ 161: 
+ 162: def class_weights(config: ACEConfig, n_ch: int) -> list[float] | None:
+ 163:     """Per-class loss weights (None: unweighted), validated like the reference.
+ 164: 
+ 165:     Checked on the Python config values: no device -> host sync.
+ 166:     """
+ 167:     if config.weight is None or n_ch == 1:
+ 168:         return None
+ 169:     weights = (
+ 170:         [config.weight] * n_ch
+ 171:         if isinstance(config.weight, float)
+ 172:         else list(config.weight)
+ 173:     )
+ 174:     if len(weights) != n_ch:
+ 175:         raise ValueError(
+ 176:             "the length of the `weight` sequence should be the same as the "
+ 177:             "number of classes (excluding background if include_background=False)"
+ 178:         )
+ 179:     if min(weights) < 0:
+ 180:         raise ValueError("the value/values of the `weight` should be no less than 0.")
+ 181:     return weights
+ 182: 
+ 183: 
+ 184: def reduce_classes(
+ 185:     f: torch.Tensor,
+ 186:     prep: Prepared,
+ 187:     config: ACEConfig,
+ 188:     present: torch.Tensor | None = None,
+ 189: ) -> torch.Tensor:
+ 190:     """``[B, C]`` per-class error -> loss: empty-class mask, weights, reduction.
+ 191: 
+ 192:     ``present`` ([B, C] bool, class occurs in the target) can be passed when known,
+ 193:     e.g. from the bin statistics, to skip ``nonempty_classes``' label scatter.
+ 194:     """
+ 195:     if config.ignore_empty_classes:
+ 196:         if present is None:
+ 197:             present = nonempty_classes(prep)
+ 198:         f = f * present.to(f.dtype)
+ 199:     weights = class_weights(config, f.shape[1])
+ 200:     if weights is not None:
+ 201:         # per-class Python scalars: no host->device copy (CUDA-graph capturable)
+ 202:         f = torch.cat([f[:, i : i + 1] * w for i, w in enumerate(weights)], dim=1)
+ 203:     if config.reduction == "mean":
+ 204:         return f.mean()
+ 205:     if config.reduction == "sum":
+ 206:         return f.sum()
+ 207:     return f.view(*f.shape[:2], *([1] * prep.spatial_ndim))
+
+--- FILE: src/ace_kernels/compound.py (270 lines) ---
+   1: """Fused compound loss: ``w_ace * softL1ACE + w_dice * Dice + w_ce * CE``.
+   2: 
+   3: Same value as upstream's ``SoftL1ACEandDiceCELoss`` with ``to_onehot_y`` and the
+   4: 2D training settings (softmax, background included, mean reduction, squared-pred
+   5: Dice), with two passes over the logits instead of ~10 (``kernels/compound.py``),
+   6: optionally including the bilinear upsample from the network's low-resolution
+   7: logits (``align_corners=False``): no full-resolution logits / probabilities /
+   8: one-hot / d logits tensors are ever stored.
+   9: 
+  10:     loss = CompoundLoss()(logits_low, labels)   # labels [B, 1, H, W] class ids
+  11: 
+  12: On CUDA with Triton (fp32/fp16/bf16 2D logits) it runs the kernels as
+  13: ``torch.library`` custom ops (opaque to ``torch.compile``); elsewhere a PyTorch
+  14: path with the same math (``compound_torch``), also the tests' reference.
+  15: """
+  16: 
+  17: import functools
+  18: from collections.abc import Callable
+  19: from typing import Any, cast
+  20: 
+  21: import torch
+  22: import torch.nn.functional as F
+  23: from pydantic import BaseModel, ConfigDict, Field
+  24: from torch.nn.modules.loss import _Loss
+  25: 
+  26: from ace_kernels.config import ACEConfig
+  27: from ace_kernels.kernels import HAS_TRITON
+  28: from ace_kernels.registry import get_impl
+  29: 
+  30: Outputs = tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
+  31: 
+  32: 
+  33: class CompoundConfig(BaseModel):
+  34:     """Weights and the Dice / ACE options that may vary; the rest is fixed."""
+  35: 
+  36:     model_config = ConfigDict(frozen=True, extra="forbid")
+  37: 
+  38:     ace_weight: float = 0.33
+  39:     dice_weight: float = 0.33
+  40:     ce_weight: float = 0.33
+  41:     num_bins: int = Field(default=20, ge=1)
+  42:     empty_weight: float = Field(default=0.01, ge=0.0)
+  43:     ignore_empty_classes: bool = True
+  44:     right: bool = False
+  45:     smooth_nr: float = 0.0
+  46:     smooth_dr: float = 1.0e-05
+  47:     precise: bool = True  # libdevice exp, as torch.softmax (v6_precise)
+  48:     # round upsampled half logits to the input dtype (as a plain fp16 interpolate).
+  49:     # Off: the AMP path the nets train with does not round, and with large logits
+  50:     # (e.g. logits ~475, fp16 step 0.25) rounding moved the gradient 1-10 %
+  51:     # in fp16 diagnostics.
+  52:     round_input: bool = False
+  53: 
+  54:     def ace(self) -> ACEConfig:
+  55:         return ACEConfig(
+  56:             binning="soft",
+  57:             num_bins=self.num_bins,
+  58:             activation="softmax",
+  59:             to_onehot_y=True,
+  60:             include_background=True,
+  61:             ignore_empty_classes=self.ignore_empty_classes,
+  62:             reduction="mean",
+  63:             right=self.right,
+  64:             empty_weight=self.empty_weight,
+  65:         )
+  66: 
+  67: 
+  68: def upsampled(x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+  69:     if (x.shape[-2], x.shape[-1]) == size:
+  70:         return x
+  71:     return F.interpolate(x, size=size, mode="bilinear", align_corners=False)
+  72: 
+  73: 
+  74: def compound_torch(
+  75:     input: torch.Tensor, target: torch.Tensor, config: CompoundConfig
+  76: ) -> torch.Tensor:
+  77:     """PyTorch path: explicit upsample, then Dice / CE / ACE (``v2_recompute``)."""
+  78:     size = (target.shape[-2], target.shape[-1])
+  79:     up = upsampled(input, size)
+  80:     if config.round_input:
+  81:         up = up.to(input.dtype)
+  82:     idx = target[:, 0].long()
+  83:     x = up.float()
+  84:     classes = torch.arange(x.shape[1], device=x.device)
+  85:     onehot = (idx[:, None] == classes.view(1, -1, 1, 1)).to(x.dtype)
+  86:     p = torch.softmax(x, 1)
+  87:     num = 2 * (p * onehot).sum((2, 3)) + config.smooth_nr
+  88:     den = (p * p).sum((2, 3)) + onehot.sum((2, 3)) + config.smooth_dr
+  89:     dice = (1 - num / den).mean()
+  90:     ce = F.cross_entropy(x, idx)
+  91:     ace = get_impl("v2_recompute").fn(x, target, config.ace())
+  92:     out: torch.Tensor = (
+  93:         config.ace_weight * ace + config.dice_weight * dice + config.ce_weight * ce
+  94:     )
+  95:     return out
+  96: 
+  97: 
+  98: # ---- fused path (custom ops) ---------------------------------------------------
+  99: 
+ 100: 
+ 101: @functools.lru_cache(maxsize=64)
+ 102: def _config(config_json: str) -> CompoundConfig:
+ 103:     return CompoundConfig.model_validate_json(config_json)
+ 104: 
+ 105: 
+ 106: def _dump(config: CompoundConfig) -> str:
+ 107:     return config.model_dump_json()
+ 108: 
+ 109: 
+ 110: # constant for torch.compile (pydantic is not traceable), as v6_triton.config_arg
+ 111: _config_arg = cast(
+ 112:     Callable[[CompoundConfig], str],
+ 113:     torch.compiler.assume_constant_result(_dump),  # type: ignore[no-untyped-call]
+ 114: )
+ 115: 
+ 116: 
+ 117: def _labels(target: torch.Tensor) -> torch.Tensor:
+ 118:     """``[B, N]`` view (the kernels cast class ids in registers: no copy)."""
+ 119:     return target.reshape(target.shape[0], -1).contiguous()
+ 120: 
+ 121: 
+ 122: @torch.library.custom_op("ace_kernels::compound_forward", mutates_args=())
+ 123: def compound_forward(
+ 124:     input: torch.Tensor, target: torch.Tensor, config_json: str, height: int, width: int
+ 125: ) -> Outputs:
+ 126:     """(loss, coef, d, jac, dice [2, B, C]) for logits ``input`` [B, C, h, w]."""
+ 127:     from ace_kernels.kernels.compound import compound_stats
+ 128:     from ace_kernels.kernels.epilogue import epilogue_triton
+ 129: 
+ 130:     cfg = _config(config_json)
+ 131:     x = input.contiguous()
+ 132:     b, c = x.shape[:2]
+ 133:     hist, sums = compound_stats(
+ 134:         x,
+ 135:         _labels(target),
+ 136:         (height, width),
+ 137:         cfg.num_bins,
+ 138:         cfg.right,
+ 139:         cfg.round_input,
+ 140:         cfg.precise,
+ 141:     )
+ 142:     ace, coef, d, jac = epilogue_triton(hist, cfg.ace(), 2)
+ 143:     num = 2 * sums[0] + cfg.smooth_nr
+ 144:     den = sums[1] + sums[2] + cfg.smooth_dr
+ 145:     dice = (1 - num / den).mean()
+ 146:     ce = sums[3, :, 0].sum() / (b * height * width)
+ 147:     loss = cfg.ace_weight * ace + cfg.dice_weight * dice + cfg.ce_weight * ce
+ 148:     scale = cfg.dice_weight / (b * c)
+ 149:     dice_coef = torch.stack((-2 * scale / den, 2 * scale * num / (den * den)))
+ 150:     return loss, coef, d, jac, dice_coef
+ 151: 
+ 152: 
+ 153: @compound_forward.register_fake
+ 154: def _(
+ 155:     input: torch.Tensor, target: torch.Tensor, config_json: str, height: int, width: int
+ 156: ) -> Outputs:
+ 157:     cfg = _config(config_json)
+ 158:     b, c = input.shape[:2]
+ 159:     per_bin = input.new_empty((b, c, cfg.num_bins), dtype=torch.float32)
+ 160:     loss = input.new_empty((), dtype=torch.float32)
+ 161:     jac = input.new_empty((b, c), dtype=torch.float32)
+ 162:     dice = input.new_empty((2, b, c), dtype=torch.float32)
+ 163:     return loss, per_bin, torch.empty_like(per_bin), jac, dice
+ 164: 
+ 165: 
+ 166: @torch.library.custom_op("ace_kernels::compound_backward", mutates_args=())
+ 167: def compound_backward(
+ 168:     input: torch.Tensor,
+ 169:     target: torch.Tensor,
+ 170:     coef: torch.Tensor,
+ 171:     d: torch.Tensor,
+ 172:     jac: torch.Tensor,
+ 173:     dice: torch.Tensor,
+ 174:     grad_output: torch.Tensor,
+ 175:     config_json: str,
+ 176:     height: int,
+ 177:     width: int,
+ 178: ) -> torch.Tensor:
+ 179:     """d loss / d input."""
+ 180:     from ace_kernels.kernels.compound import compound_grad
+ 181: 
+ 182:     cfg = _config(config_json)
+ 183:     b = input.shape[0]
+ 184:     g = jac * (cfg.ace_weight * grad_output)
+ 185:     ce = grad_output * (cfg.ce_weight / (b * height * width))
+ 186:     return compound_grad(
+ 187:         input.contiguous(),
+ 188:         _labels(target),
+ 189:         (height, width),
+ 190:         coef,
+ 191:         d,
+ 192:         g,
+ 193:         dice * grad_output,
+ 194:         ce,
+ 195:         cfg.num_bins,
+ 196:         cfg.right,
+ 197:         cfg.round_input,
+ 198:         cfg.precise,
+ 199:     )
+ 200: 
+ 201: 
+ 202: @compound_backward.register_fake
+ 203: def _(
+ 204:     input: torch.Tensor,
+ 205:     target: torch.Tensor,
+ 206:     coef: torch.Tensor,
+ 207:     d: torch.Tensor,
+ 208:     jac: torch.Tensor,
+ 209:     dice: torch.Tensor,
+ 210:     grad_output: torch.Tensor,
+ 211:     config_json: str,
+ 212:     height: int,
+ 213:     width: int,
+ 214: ) -> torch.Tensor:
+ 215:     return input.new_empty(input.shape)  # contiguous, as the kernel (not empty_like)
+ 216: 
+ 217: 
+ 218: def _setup_context(ctx: Any, inputs: tuple[Any, ...], output: Outputs) -> None:
+ 219:     input, target, config_json, height, width = inputs
+ 220:     _, coef, d, jac, dice = output
+ 221:     ctx.args = (config_json, height, width)
+ 222:     ctx.set_materialize_grads(False)
+ 223:     ctx.save_for_backward(input, target, coef, d, jac, dice)
+ 224: 
+ 225: 
+ 226: def _op_backward(
+ 227:     ctx: Any, grad_loss: torch.Tensor, *_unused: torch.Tensor
+ 228: ) -> tuple[torch.Tensor | None, None, None, None, None]:
+ 229:     input, target, coef, d, jac, dice = ctx.saved_tensors
+ 230:     dx = compound_backward(input, target, coef, d, jac, dice, grad_loss, *ctx.args)
+ 231:     return dx, None, None, None, None
+ 232: 
+ 233: 
+ 234: compound_forward.register_autograd(_op_backward, setup_context=_setup_context)
+ 235: 
+ 236: 
+ 237: def fused_supported(input: torch.Tensor) -> bool:
+ 238:     return (
+ 239:         HAS_TRITON
+ 240:         and input.is_cuda
+ 241:         and input.dim() == 4
+ 242:         and input.dtype in (torch.float32, torch.float16, torch.bfloat16)
+ 243:     )
+ 244: 
+ 245: 
+ 246: class CompoundLoss(_Loss):
+ 247:     """``loss(logits [B, C, h, w], labels [B, 1, H, W])``; ``(h, w) != (H, W)``:
+ 248:     the logits are bilinearly upsampled to ``(H, W)`` inside the loss.
+ 249: 
+ 250:     ``impl``: ``"auto"`` (fused kernels when supported, else PyTorch), ``"fused"``,
+ 251:     ``"torch"``.
+ 252:     """
+ 253: 
+ 254:     def __init__(self, config: CompoundConfig | None = None, impl: str = "auto"):
+ 255:         super().__init__()
+ 256:         if impl not in ("auto", "fused", "torch"):
+ 257:             raise ValueError(f"unknown impl {impl!r}")
+ 258:         self.config = config or CompoundConfig()
+ 259:         self.impl = impl
+ 260: 
+ 261:     def forward(self, input: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+ 262:         if input.dim() != 4 or target.dim() != 4 or target.shape[1] != 1:
+ 263:             raise ValueError("expected logits [B, C, h, w] and labels [B, 1, H, W]")
+ 264:         fused = self.impl == "fused" or (self.impl == "auto" and fused_supported(input))
+ 265:         if not fused:
+ 266:             return compound_torch(input, target, self.config)
+ 267:         height, width = target.shape[-2], target.shape[-1]
+ 268:         args = (input, target, _config_arg(self.config), height, width)
+ 269:         loss: torch.Tensor = compound_forward(*args)[0]
+ 270:         return loss
+
+--- FILE: src/ace_kernels/config.py (31 lines) ---
+   1: """Configuration shared by every mL1-ACE implementation."""
+   2: 
+   3: from typing import Literal
+   4: 
+   5: from pydantic import BaseModel, ConfigDict, Field
+   6: 
+   7: Binning = Literal["hard", "soft"]
+   8: Activation = Literal["softmax", "sigmoid", "none"]
+   9: Reduction = Literal["mean", "sum", "none"]
+  10: 
+  11: 
+  12: class ACEConfig(BaseModel):
+  13:     """Options of the mL1-ACE loss, mirroring ``HardL1ACELoss`` / ``SoftL1ACELoss``.
+  14: 
+  15:     Defaults follow the paper's training configs
+  16:     (``bundle_templates/configs/loss/*l1ace*.yaml`` upstream), except that the
+  17:     target one-hot conversion is opt-in like in the reference loss classes.
+  18:     """
+  19: 
+  20:     model_config = ConfigDict(frozen=True, extra="forbid")
+  21: 
+  22:     binning: Binning = "hard"
+  23:     num_bins: int = Field(default=20, ge=1)
+  24:     activation: Activation = "softmax"
+  25:     to_onehot_y: bool = False
+  26:     include_background: bool = True
+  27:     ignore_empty_classes: bool = True
+  28:     reduction: Reduction = "mean"
+  29:     weight: tuple[float, ...] | float | None = None
+  30:     right: bool = False
+  31:     empty_weight: float = Field(default=0.01, ge=0.0)
+
+--- FILE: src/ace_kernels/impls/__init__.py (13 lines) ---
+   1: """Importing this package registers the included implementations."""
+   2: 
+   3: from ace_kernels.impls import (
+   4:     v2_autograd,
+   5:     v5_triton,
+   6:     v6_triton,
+   7: )
+   8: 
+   9: __all__ = [
+  10:     "v2_autograd",
+  11:     "v5_triton",
+  12:     "v6_triton",
+  13: ]
+
+--- FILE: src/ace_kernels/impls/v2_autograd.py (267 lines) ---
+   1: """v2: the whole loss as one ``autograd.Function`` with a handwritten backward.
+   2: 
+   3: Implements docs/derivation.md. The forward runs without autograd, so no
+   4: voxel-sized intermediate (softmax output, bin indices, soft weights) is kept for
+   5: backward. Two variants:
+   6: 
+   7: - ``v2_recompute``: saves only the inputs (held by the caller anyway) and two
+   8:   ``[B, C, K]`` tensors per bin (``coef = sign(d) / (K_ne W)`` and ``d``); the
+   9:   backward recomputes softmax and bin assignment, then applies the formula.
+  10: - ``v2_grad_in_fwd``: Liger-style. The forward also computes the input gradient
+  11:   for a unit upstream gradient and saves it (1x input); the backward only scales
+  12:   it. Possible for mean/sum reductions (scalar upstream gradient); with
+  13:   ``reduction="none"`` it falls back to recompute.
+  14: 
+  15: Class mask, weights and reduction (``reduce_classes``) are differentiated with
+  16: autograd on a ``[B, C]`` tensor, so they match the reference by construction.
+  17: """
+  18: 
+  19: from typing import Any, Literal
+  20: 
+  21: import torch
+  22: 
+  23: from ace_kernels.binning import (
+  24:     BinStats,
+  25:     bin_difference,
+  26:     bin_stats,
+  27:     class_present,
+  28:     hard_bin_index,
+  29:     per_bin_error,
+  30: )
+  31: from ace_kernels.common import (
+  32:     Prepared,
+  33:     activate,
+  34:     compute_dtype,
+  35:     prepare,
+  36:     reduce_classes,
+  37:     soft_assign,
+  38: )
+  39: from ace_kernels.config import ACEConfig
+  40: from ace_kernels.registry import register
+  41: 
+  42: Mode = Literal["recompute", "grad_in_fwd", "triton_bwd"]
+  43: # Where the forward's per-bin sums are computed: PyTorch scatter_add, or the
+  44: # Triton private-histogram kernel (v3; hard binning, float32 CUDA).
+  45: StatsBackend = Literal["torch", "triton"]
+  46: 
+  47: 
+  48: def _stats(prep: Prepared, config: ACEConfig, backend: StatsBackend) -> BinStats:
+  49:     if backend == "triton" and config.binning == "hard":
+  50:         from ace_kernels.kernels.hard_hist import hard_stats_triton
+  51: 
+  52:         return hard_stats_triton(prep, config)
+  53:     if backend == "triton":
+  54:         from ace_kernels.kernels.soft_hist import soft_stats_triton
+  55: 
+  56:         return soft_stats_triton(prep, config)
+  57:     return bin_stats(prep, config)
+  58: 
+  59: 
+  60: def _bin_coefficients(
+  61:     prep: Prepared, config: ACEConfig, backend: StatsBackend = "torch"
+  62: ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+  63:     return coefficients(_stats(prep, config, backend))
+  64: 
+  65: 
+  66: def coefficients(
+  67:     stats: BinStats,
+  68: ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+  69:     """Per-class error ``f`` [B, C], class presence, and the per-bin ``coef``, ``d``."""
+  70:     d = bin_difference(stats)
+  71:     f = torch.nanmean(per_bin_error(stats), dim=-1)
+  72:     nonempty = ~stats.empty
+  73:     k_ne = nonempty.sum(-1, keepdim=True).clamp_min(1).to(d.dtype)
+  74:     safe_w = torch.where(nonempty, stats.weight, torch.ones_like(stats.weight))
+  75:     coef = torch.where(nonempty, torch.sign(d) / (k_ne * safe_w), torch.zeros_like(d))
+  76:     return f, class_present(stats), coef, d
+  77: 
+  78: 
+  79: def _true_target(prep: Prepared) -> torch.Tensor:
+  80:     """``[B, C, N]`` y in the probabilities' dtype (built only for the backward)."""
+  81:     if prep.onehot is not None:
+  82:         return prep.onehot
+  83:     assert prep.labels is not None
+  84:     channels = torch.arange(prep.probs.shape[1], device=prep.probs.device)
+  85:     return (prep.labels.unsqueeze(1) == channels.view(1, -1, 1)).to(prep.probs.dtype)
+  86: 
+  87: 
+  88: def _df_dprobs(
+  89:     prep: Prepared, coef: torch.Tensor, d: torch.Tensor, config: ACEConfig
+  90: ) -> torch.Tensor:
+  91:     """``[B, C, N]``: d f_bc / d p_bci (derivation: sum over the voxel's bins)."""
+  92:     if config.binning == "hard":
+  93:         return coef.gather(2, hard_bin_index(prep, config))
+  94:     p = prep.probs
+  95:     a = soft_assign(p, config.num_bins, config.right)
+  96:     inv_span = 1.0 / a.span
+  97:     resid = p - _true_target(prep)  # p_i - y_i
+  98:     left = coef.gather(2, a.left_idx) * (
+  99:         a.left_w - inv_span * (resid - d.gather(2, a.left_idx))
+ 100:     )
+ 101:     right = coef.gather(2, a.right_idx) * (
+ 102:         a.right_w + inv_span * (resid - d.gather(2, a.right_idx))
+ 103:     )
+ 104:     return left + right
+ 105: 
+ 106: 
+ 107: def _activation_backward(
+ 108:     input: torch.Tensor, grad_probs: torch.Tensor, config: ACEConfig
+ 109: ) -> torch.Tensor:
+ 110:     """Chain ``dL/dp`` (all channels, input shape) through the activation."""
+ 111:     dtype = compute_dtype(input)
+ 112:     if config.activation == "sigmoid":
+ 113:         p = torch.sigmoid(input).to(dtype)
+ 114:         return grad_probs * p * (1 - p)
+ 115:     if config.activation == "softmax" and input.shape[1] > 1:
+ 116:         p = torch.softmax(input, 1).to(dtype)
+ 117:         return p * (grad_probs - (grad_probs * p).sum(1, keepdim=True))
+ 118:     return grad_probs
+ 119: 
+ 120: 
+ 121: def _upstream(
+ 122:     f_shape: torch.Size,
+ 123:     prep: Prepared,
+ 124:     config: ACEConfig,
+ 125:     grad_output: torch.Tensor,
+ 126:     device: torch.device,
+ 127:     dtype: torch.dtype,
+ 128:     present: torch.Tensor | None = None,
+ 129: ) -> torch.Tensor:
+ 130:     """``dL/df_bc`` [B, C] from mask, weights and reduction (via autograd)."""
+ 131:     with torch.enable_grad():
+ 132:         f_var = torch.zeros(f_shape, device=device, dtype=dtype, requires_grad=True)
+ 133:         out = reduce_classes(f_var, prep, config, present)
+ 134:         (g,) = torch.autograd.grad(out, f_var, grad_output.to(dtype))
+ 135:     return g
+ 136: 
+ 137: 
+ 138: def _reduction_jacobian(
+ 139:     f: torch.Tensor,
+ 140:     prep: Prepared,
+ 141:     config: ACEConfig,
+ 142:     present: torch.Tensor | None = None,
+ 143: ) -> torch.Tensor:
+ 144:     """``[B, C]`` d(sum of loss outputs)/d f_bc. The mask/weights/reduction step is
+ 145:     linear and acts per (b, c), so ``dL/df = grad_output * this`` (scalar
+ 146:     grad_output for mean/sum, elementwise for "none")."""
+ 147:     with torch.enable_grad():
+ 148:         f_var = torch.zeros_like(f, requires_grad=True)
+ 149:         out = reduce_classes(f_var, prep, config, present)
+ 150:         (jac,) = torch.autograd.grad(out.sum(), f_var)
+ 151:     return jac
+ 152: 
+ 153: 
+ 154: def _triton_input_grad(
+ 155:     input: torch.Tensor,
+ 156:     target: torch.Tensor,
+ 157:     config: ACEConfig,
+ 158:     coef: torch.Tensor,
+ 159:     d: torch.Tensor,
+ 160:     jac: torch.Tensor,
+ 161:     grad_output: torch.Tensor,
+ 162: ) -> torch.Tensor:
+ 163:     g = jac * (grad_output if grad_output.dim() == 0 else grad_output.view(jac.shape))
+ 164:     probs = activate(input, config).to(torch.float32).flatten(2)  # as in forward
+ 165:     if config.binning == "hard":
+ 166:         from ace_kernels.kernels.hard_bwd import hard_input_grad_triton
+ 167: 
+ 168:         dx = hard_input_grad_triton(probs, coef, g, config)
+ 169:     else:
+ 170:         from ace_kernels.kernels.soft_bwd import soft_input_grad_triton
+ 171: 
+ 172:         dx = soft_input_grad_triton(probs, target, coef, d, g, config)
+ 173:     return dx.view(input.shape).to(input.dtype)
+ 174: 
+ 175: 
+ 176: def _input_grad(
+ 177:     input: torch.Tensor,
+ 178:     target: torch.Tensor,
+ 179:     config: ACEConfig,
+ 180:     coef: torch.Tensor,
+ 181:     d: torch.Tensor,
+ 182:     grad_output: torch.Tensor,
+ 183:     present: torch.Tensor | None = None,
+ 184: ) -> torch.Tensor:
+ 185:     prep = prepare(input, target, config, keep_labels=True)
+ 186:     g = _upstream(
+ 187:         coef.shape[:2], prep, config, grad_output, input.device, coef.dtype, present
+ 188:     )
+ 189:     grad_p = g.unsqueeze(-1) * _df_dprobs(prep, coef, d, config)  # [B, C', N]
+ 190:     if grad_p.shape[1] != input.shape[1]:  # background channel was dropped
+ 191:         grad_p = torch.cat((torch.zeros_like(grad_p[:, :1]), grad_p), dim=1)
+ 192:     grad_p = grad_p.view(input.shape)
+ 193:     return _activation_backward(input, grad_p, config).to(input.dtype)
+ 194: 
+ 195: 
+ 196: class _ACELoss(torch.autograd.Function):
+ 197:     @staticmethod
+ 198:     def forward(
+ 199:         ctx: Any,
+ 200:         input: torch.Tensor,
+ 201:         target: torch.Tensor,
+ 202:         config: ACEConfig,
+ 203:         mode: Mode,
+ 204:         backend: StatsBackend,
+ 205:     ) -> torch.Tensor:
+ 206:         prep = prepare(input, target, config, keep_labels=True)
+ 207:         f, present, coef, d = _bin_coefficients(prep, config, backend)
+ 208:         loss = reduce_classes(f, prep, config, present)
+ 209:         ctx.config = config
+ 210:         ctx.mode = mode
+ 211:         ctx.precomputed = mode == "grad_in_fwd" and config.reduction != "none"
+ 212:         if mode == "triton_bwd":  # tiny saves only: coef and the reduction's jacobian
+ 213:             jac = _reduction_jacobian(f, prep, config, present)
+ 214:             ctx.save_for_backward(input, target, coef, d, jac)
+ 215:         elif ctx.precomputed:  # gradient for upstream 1, scaled in backward
+ 216:             unit = torch.ones((), device=loss.device, dtype=loss.dtype)
+ 217:             grad = _input_grad(input, target, config, coef, d, unit, present)
+ 218:             ctx.save_for_backward(grad)
+ 219:         else:
+ 220:             ctx.save_for_backward(input, target, coef, d, present)
+ 221:         return loss
+ 222: 
+ 223:     @staticmethod
+ 224:     def backward(ctx: Any, grad_output: torch.Tensor) -> tuple[Any, ...]:
+ 225:         if ctx.mode == "triton_bwd":
+ 226:             input, target, coef, d, jac = ctx.saved_tensors
+ 227:             grad = _triton_input_grad(
+ 228:                 input, target, ctx.config, coef, d, jac, grad_output
+ 229:             )
+ 230:             return grad, None, None, None, None
+ 231:         if ctx.precomputed:
+ 232:             (unit_grad,) = ctx.saved_tensors
+ 233:             return grad_output * unit_grad, None, None, None, None
+ 234:         input, target, coef, d, present = ctx.saved_tensors
+ 235:         grad = _input_grad(input, target, ctx.config, coef, d, grad_output, present)
+ 236:         return grad, None, None, None, None
+ 237: 
+ 238: 
+ 239: def _apply(
+ 240:     input: torch.Tensor,
+ 241:     target: torch.Tensor,
+ 242:     config: ACEConfig,
+ 243:     mode: Mode,
+ 244:     backend: StatsBackend = "torch",
+ 245: ) -> torch.Tensor:
+ 246:     loss: torch.Tensor = _ACELoss.apply(input, target, config, mode, backend)
+ 247:     return loss
+ 248: 
+ 249: 
+ 250: @register(
+ 251:     "v2_recompute",
+ 252:     description="Handwritten backward; saves inputs + [B,C,K] stats, recomputes",
+ 253: )
+ 254: def v2_recompute(
+ 255:     input: torch.Tensor, target: torch.Tensor, config: ACEConfig
+ 256: ) -> torch.Tensor:
+ 257:     return _apply(input, target, config, "recompute")
+ 258: 
+ 259: 
+ 260: @register(
+ 261:     "v2_grad_in_fwd",
+ 262:     description="Handwritten backward; gradient computed in forward (Liger-style)",
+ 263: )
+ 264: def v2_grad_in_fwd(
+ 265:     input: torch.Tensor, target: torch.Tensor, config: ACEConfig
+ 266: ) -> torch.Tensor:
+ 267:     return _apply(input, target, config, "grad_in_fwd")
+
+--- FILE: src/ace_kernels/impls/v5_triton.py (88 lines) ---
+   1: """v5_triton: fused activation, logits -> loss -> d logits.
+   2: 
+   3: Both Triton kernels read the logits and compute softmax (or sigmoid) in registers
+   4: (``kernels/act.py``): the separate ``torch.softmax`` passes (31% of v4's GPU time,
+   5: run in the forward and again in the backward) and the probability tensor
+   6: disappear. Logits may be float32, bfloat16 or float16 (read natively, math in
+   7: float32); the input gradient has the logits' dtype. Saves the inputs (held by
+   8: the caller) and per-bin ``[B, C, K]`` tensors only.
+   9: 
+  10: Probabilities can differ from ``torch.softmax`` by ~1 ulp, so a probability within
+  11: ~1e-7 of a bin edge may land in the neighbouring bin compared with the reference.
+  12: """
+  13: 
+  14: from typing import Any
+  15: 
+  16: import torch
+  17: 
+  18: from ace_kernels.common import Prepared, reduce_classes
+  19: from ace_kernels.config import ACEConfig
+  20: from ace_kernels.impls.v2_autograd import _apply, _reduction_jacobian, coefficients
+  21: from ace_kernels.kernels import HAS_TRITON
+  22: from ace_kernels.registry import register
+  23: 
+  24: 
+  25: def _kernel_target(
+  26:     target: torch.Tensor, config: ACEConfig, channels: int
+  27: ) -> torch.Tensor:
+  28:     """``[B, N]`` int64 class indices (one-hot conversion fused), or ``[B, C, N]``."""
+  29:     b = target.shape[0]
+  30:     if config.to_onehot_y and channels > 1:
+  31:         return target.reshape(b, -1).long().contiguous()
+  32:     return target.reshape(b, channels, -1).contiguous()
+  33: 
+  34: 
+  35: class _FusedACELoss(torch.autograd.Function):
+  36:     @staticmethod
+  37:     def forward(
+  38:         ctx: Any, input: torch.Tensor, target: torch.Tensor, config: ACEConfig
+  39:     ) -> torch.Tensor:
+  40:         from ace_kernels.kernels.act import as_kernel_input
+  41:         from ace_kernels.kernels.hard_hist import hard_stats_fused
+  42:         from ace_kernels.kernels.soft_hist import soft_stats_fused
+  43: 
+  44:         x = as_kernel_input(input)
+  45:         tgt = _kernel_target(target, config, x.shape[1])
+  46:         fused = hard_stats_fused if config.binning == "hard" else soft_stats_fused
+  47:         f, present, coef, d = coefficients(fused(x, tgt, config))
+  48:         # only spatial_ndim is read when class presence is given
+  49:         shape_only = Prepared(x, None, None, input.dim() - 2)
+  50:         loss = reduce_classes(f, shape_only, config, present)
+  51:         jac = _reduction_jacobian(f, shape_only, config, present)
+  52:         ctx.config = config
+  53:         ctx.save_for_backward(input, target, coef, d, jac)
+  54:         return loss
+  55: 
+  56:     @staticmethod
+  57:     def backward(ctx: Any, grad_output: torch.Tensor) -> tuple[Any, ...]:
+  58:         from ace_kernels.kernels.act import as_kernel_input
+  59:         from ace_kernels.kernels.hard_bwd import hard_input_grad_triton
+  60:         from ace_kernels.kernels.soft_bwd import soft_input_grad_triton
+  61: 
+  62:         input, target, coef, d, jac = ctx.saved_tensors
+  63:         config: ACEConfig = ctx.config
+  64:         g = jac * (
+  65:             grad_output if grad_output.dim() == 0 else grad_output.view(jac.shape)
+  66:         )
+  67:         x = as_kernel_input(input)
+  68:         if config.binning == "hard":
+  69:             dx = hard_input_grad_triton(x, coef, g, config, from_logits=True)
+  70:         else:
+  71:             dx = soft_input_grad_triton(x, target, coef, d, g, config, from_logits=True)
+  72:         return dx.view(input.shape).to(input.dtype), None, None
+  73: 
+  74: 
+  75: if HAS_TRITON:
+  76: 
+  77:     @register(
+  78:         "v5_triton",
+  79:         description="Triton kernels with fused softmax: logits in, d logits out",
+  80:         devices=frozenset({"cuda"}),
+  81:     )
+  82:     def v5_triton(
+  83:         input: torch.Tensor, target: torch.Tensor, config: ACEConfig
+  84:     ) -> torch.Tensor:
+  85:         if input.dtype == torch.float64:  # gradcheck path: kernels are fp32 inside
+  86:             return _apply(input, target, config, "recompute", "torch")
+  87:         loss: torch.Tensor = _FusedACELoss.apply(input, target, config)
+  88:         return loss
+
+--- FILE: src/ace_kernels/impls/v6_triton.py (259 lines) ---
+   1: """v6: closing the gaps of v5, one registry entry per change.
+   2: 
+   3: - ``v6_index``:  v5 + O(1) bin index in all kernels (``kernels/bins.sorted_count``).
+   4: - ``v6_triton``: + one-launch epilogue (``kernels/epilogue.py``) instead of ~50 small
+   5:   PyTorch ops, registered as ``torch.library`` custom ops so ``torch.compile`` of a
+   6:   whole training step treats the loss as two opaque nodes (no graph break).
+   7: - ``v6_precise``: v6_triton with libdevice ``exp`` instead of Triton's fast one
+   8:   (bins like ``torch.softmax``; reduces L2 gradient error on hard binning 2.9e-4 ->
+   9:   6.4e-5 = the reference's, for 0-6% time). Used by ``module.py``.
+  10: - ``v6_dot``:    side branch, v6_index + tensor-core histogram reduction
+  11:   (``kernels/bins.put3``): 3.6-4x slower on older GPUs without fp32 tensor-core
+  12:   ``tl.dot`` support; kept to re-measure on newer GPU architectures.
+  13: 
+  14: Like v5: logits in (fp32/bf16/fp16), d logits out; saves the inputs and per-bin
+  15: ``[B, C, K]`` tensors only.
+  16: """
+  17: 
+  18: import functools
+  19: from collections.abc import Callable
+  20: from dataclasses import dataclass
+  21: from typing import Any, cast
+  22: 
+  23: import torch
+  24: 
+  25: from ace_kernels.common import Prepared, reduce_classes
+  26: from ace_kernels.config import ACEConfig
+  27: from ace_kernels.impls.v2_autograd import _apply, _reduction_jacobian, coefficients
+  28: from ace_kernels.impls.v5_triton import _kernel_target
+  29: from ace_kernels.kernels import HAS_TRITON
+  30: from ace_kernels.registry import register
+  31: 
+  32: Outputs = tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
+  33: 
+  34: 
+  35: @dataclass(frozen=True)
+  36: class Options:
+  37:     direct: bool = True  # O(1) bin index
+  38:     dot: bool = False  # tensor-core reduction
+  39:     epilogue: bool = False  # one-launch Triton epilogue
+  40:     precise: bool = False  # libdevice exp
+  41: 
+  42: 
+  43: def _forward(
+  44:     input: torch.Tensor, target: torch.Tensor, config: ACEConfig, opt: Options
+  45: ) -> Outputs:
+  46:     """(loss, coef, d, jac) for logits ``input``."""
+  47:     from ace_kernels.kernels.act import as_kernel_input
+  48:     from ace_kernels.kernels.epilogue import epilogue_triton
+  49:     from ace_kernels.kernels.hard_hist import hard_hist_fused, hard_stats_fused
+  50:     from ace_kernels.kernels.soft_hist import soft_hist_fused, soft_stats_fused
+  51: 
+  52:     x = as_kernel_input(input)
+  53:     tgt = _kernel_target(target, config, x.shape[1])
+  54:     args = (x, tgt, config, opt.direct, opt.dot, opt.precise)
+  55:     hard = config.binning == "hard"
+  56:     if opt.epilogue:
+  57:         hist = hard_hist_fused(*args) if hard else soft_hist_fused(*args)
+  58:         return epilogue_triton(hist, config, input.dim() - 2)
+  59:     f, present, coef, d = coefficients(
+  60:         hard_stats_fused(*args) if hard else soft_stats_fused(*args)
+  61:     )
+  62:     shape_only = Prepared(x, None, None, input.dim() - 2)
+  63:     loss = reduce_classes(f, shape_only, config, present)
+  64:     jac = _reduction_jacobian(f, shape_only, config, present)
+  65:     return loss, coef, d, jac
+  66: 
+  67: 
+  68: def _backward(
+  69:     input: torch.Tensor,
+  70:     target: torch.Tensor,
+  71:     coef: torch.Tensor,
+  72:     d: torch.Tensor,
+  73:     jac: torch.Tensor,
+  74:     grad_output: torch.Tensor,
+  75:     config: ACEConfig,
+  76:     opt: Options,
+  77: ) -> torch.Tensor:
+  78:     from ace_kernels.kernels.act import as_kernel_input
+  79:     from ace_kernels.kernels.hard_bwd import hard_input_grad_triton
+  80:     from ace_kernels.kernels.soft_bwd import soft_input_grad_triton
+  81: 
+  82:     g = jac * (grad_output if grad_output.dim() == 0 else grad_output.view(jac.shape))
+  83:     x = as_kernel_input(input)
+  84:     if config.binning == "hard":
+  85:         dx = hard_input_grad_triton(x, coef, g, config, True, opt.direct, opt.precise)
+  86:     else:
+  87:         dx = soft_input_grad_triton(
+  88:             x, target, coef, d, g, config, True, opt.direct, opt.precise
+  89:         )
+  90:     return dx.view(input.shape).to(input.dtype)
+  91: 
+  92: 
+  93: class _V6Loss(torch.autograd.Function):
+  94:     @staticmethod
+  95:     def forward(
+  96:         ctx: Any,
+  97:         input: torch.Tensor,
+  98:         target: torch.Tensor,
+  99:         config: ACEConfig,
+ 100:         opt: Options,
+ 101:     ) -> torch.Tensor:
+ 102:         loss, coef, d, jac = _forward(input, target, config, opt)
+ 103:         ctx.config, ctx.opt = config, opt
+ 104:         ctx.save_for_backward(input, target, coef, d, jac)
+ 105:         return loss
+ 106: 
+ 107:     @staticmethod
+ 108:     def backward(ctx: Any, grad_output: torch.Tensor) -> tuple[Any, ...]:
+ 109:         input, target, coef, d, jac = ctx.saved_tensors
+ 110:         dx = _backward(input, target, coef, d, jac, grad_output, ctx.config, ctx.opt)
+ 111:         return dx, None, None, None
+ 112: 
+ 113: 
+ 114: # The custom ops: no tensor-core reduction (measured on GPUs without a fast
+ 115: # Triton tensor-core path: v6_dot 3.6-4x *slower* than v6_index; to re-test on
+ 116: # newer GPUs). ``precise`` selects libdevice exp (v6_precise) or the fast one.
+ 117: 
+ 118: 
+ 119: def _op_options(precise: bool) -> Options:
+ 120:     return Options(direct=True, epilogue=True, precise=precise)
+ 121: 
+ 122: 
+ 123: @functools.lru_cache(maxsize=64)
+ 124: def _config(config_json: str) -> ACEConfig:
+ 125:     return ACEConfig.model_validate_json(config_json)
+ 126: 
+ 127: 
+ 128: def _dump(config: ACEConfig) -> str:
+ 129:     return config.model_dump_json()
+ 130: 
+ 131: 
+ 132: # The op's config argument; constant for ``torch.compile`` (pydantic is not
+ 133: # traceable), so a compiled function must not swap configs between calls.
+ 134: # (torch.compiler's decorators are unannotated: typed through ``cast``.)
+ 135: config_arg = cast(
+ 136:     Callable[[ACEConfig], str],
+ 137:     torch.compiler.assume_constant_result(_dump),  # type: ignore[no-untyped-call]
+ 138: )
+ 139: 
+ 140: 
+ 141: @torch.library.custom_op("ace_kernels::v6_forward", mutates_args=())
+ 142: def v6_forward(
+ 143:     input: torch.Tensor, target: torch.Tensor, config_json: str, precise: bool
+ 144: ) -> Outputs:
+ 145:     """mL1-ACE forward: (loss, coef, d, jac); see ``_forward``."""
+ 146:     opt = _op_options(precise)
+ 147:     loss, coef, d, jac = _forward(input, target, _config(config_json), opt)
+ 148:     # custom ops may not return views of internal buffers: copy the "none" view
+ 149:     return loss.clone() if loss.dim() else loss, coef, d, jac
+ 150: 
+ 151: 
+ 152: @v6_forward.register_fake
+ 153: def _(
+ 154:     input: torch.Tensor, target: torch.Tensor, config_json: str, precise: bool
+ 155: ) -> Outputs:
+ 156:     config = _config(config_json)
+ 157:     b, c = input.shape[:2]
+ 158:     cl = c - (1 if (not config.include_background and c > 1) else 0)
+ 159:     per_bin = input.new_empty((b, cl, config.num_bins), dtype=torch.float32)
+ 160:     loss_shape = (b, cl, *([1] * (input.dim() - 2)))
+ 161:     loss = input.new_empty(
+ 162:         loss_shape if config.reduction == "none" else (), dtype=torch.float32
+ 163:     )
+ 164:     jac = input.new_empty((b, cl), dtype=torch.float32)
+ 165:     return loss, per_bin, torch.empty_like(per_bin), jac
+ 166: 
+ 167: 
+ 168: @torch.library.custom_op("ace_kernels::v6_backward", mutates_args=())
+ 169: def v6_backward(
+ 170:     input: torch.Tensor,
+ 171:     target: torch.Tensor,
+ 172:     coef: torch.Tensor,
+ 173:     d: torch.Tensor,
+ 174:     jac: torch.Tensor,
+ 175:     grad_output: torch.Tensor,
+ 176:     config_json: str,
+ 177:     precise: bool,
+ 178: ) -> torch.Tensor:
+ 179:     """d loss / d input; see ``_backward``."""
+ 180:     config, opt = _config(config_json), _op_options(precise)
+ 181:     return _backward(input, target, coef, d, jac, grad_output, config, opt)
+ 182: 
+ 183: 
+ 184: @v6_backward.register_fake
+ 185: def _(
+ 186:     input: torch.Tensor,
+ 187:     target: torch.Tensor,
+ 188:     coef: torch.Tensor,
+ 189:     d: torch.Tensor,
+ 190:     jac: torch.Tensor,
+ 191:     grad_output: torch.Tensor,
+ 192:     config_json: str,
+ 193:     precise: bool,
+ 194: ) -> torch.Tensor:
+ 195:     return torch.empty_like(input)
+ 196: 
+ 197: 
+ 198: def _setup_context(ctx: Any, inputs: tuple[Any, ...], output: Outputs) -> None:
+ 199:     input, target, config_json, precise = inputs
+ 200:     _, coef, d, jac = output
+ 201:     ctx.config_json, ctx.precise = config_json, precise
+ 202:     ctx.set_materialize_grads(False)  # coef / d / jac get no gradient: no zero fills
+ 203:     ctx.save_for_backward(input, target, coef, d, jac)
+ 204: 
+ 205: 
+ 206: def _op_backward(
+ 207:     ctx: Any, grad_loss: torch.Tensor, *_unused: torch.Tensor
+ 208: ) -> tuple[torch.Tensor | None, None, None, None]:
+ 209:     input, target, coef, d, jac = ctx.saved_tensors
+ 210:     dx = v6_backward(
+ 211:         input, target, coef, d, jac, grad_loss, ctx.config_json, ctx.precise
+ 212:     )
+ 213:     return dx, None, None, None
+ 214: 
+ 215: 
+ 216: v6_forward.register_autograd(_op_backward, setup_context=_setup_context)
+ 217: 
+ 218: 
+ 219: def _entry(opt: Options | bool) -> Any:
+ 220:     """Registry function: ``Options`` -> autograd.Function; a bool -> the custom
+ 221:     ops with that ``precise`` flag."""
+ 222: 
+ 223:     def impl(
+ 224:         input: torch.Tensor, target: torch.Tensor, config: ACEConfig
+ 225:     ) -> torch.Tensor:
+ 226:         if input.dtype == torch.float64:  # gradcheck path: kernels are fp32 inside
+ 227:             return _apply(input, target, config, "recompute", "torch")
+ 228:         if isinstance(opt, bool):
+ 229:             args = (input, target, config_arg(config), opt)
+ 230:             loss: torch.Tensor = v6_forward(*args)[0]
+ 231:         else:
+ 232:             loss = _V6Loss.apply(input, target, config, opt)
+ 233:         return loss
+ 234: 
+ 235:     return impl
+ 236: 
+ 237: 
+ 238: if HAS_TRITON:
+ 239:     _CUDA = frozenset({"cuda"})
+ 240:     register(
+ 241:         "v6_index",
+ 242:         description="v5 + O(1) bin index (floor + exact correction)",
+ 243:         devices=_CUDA,
+ 244:     )(_entry(Options(direct=True)))
+ 245:     register(
+ 246:         "v6_precise",
+ 247:         description="v6_triton with libdevice exp (as torch.softmax): the default",
+ 248:         devices=_CUDA,
+ 249:     )(_entry(True))
+ 250:     register(
+ 251:         "v6_dot",
+ 252:         description="v6_index + tensor-core histogram reduction (side branch)",
+ 253:         devices=_CUDA,
+ 254:     )(_entry(Options(direct=True, dot=True)))
+ 255:     register(
+ 256:         "v6_triton",
+ 257:         description="v6_index + one-launch epilogue, as torch.library custom ops",
+ 258:         devices=_CUDA,
+ 259:     )(_entry(False))
+
+--- FILE: src/ace_kernels/kernels/__init__.py (21 lines) ---
+   1: """Triton kernels (Linux + CUDA only; Triton has no macOS builds)."""
+   2: 
+   3: try:
+   4:     import triton  # noqa: F401
+   5: 
+   6:     HAS_TRITON = True
+   7: except ImportError:  # macOS / CPU-only installs
+   8:     HAS_TRITON = False
+   9: 
+  10: # Implementations registered only when Triton is available.
+  11: TRITON_IMPLS = frozenset(
+  12:     {
+  13:         "v3_triton",
+  14:         "v4_triton",
+  15:         "v5_triton",
+  16:         "v6_index",
+  17:         "v6_dot",
+  18:         "v6_triton",
+  19:         "v6_precise",
+  20:     }
+  21: )
+
+--- FILE: src/ace_kernels/kernels/act.py (73 lines) ---
+   1: """Activations computed inside the kernels (fused softmax).
+   2: 
+   3: Forward and backward kernels use these same functions on the same logits, so a
+   4: voxel always lands in the same bin in both passes. Values can differ from
+   5: ``torch.softmax`` by ~1 ulp (different exp implementation): bins can differ from
+   6: the reference only for probabilities within ~1e-7 of a bin edge.
+   7: """
+   8: 
+   9: import torch
+  10: import triton
+  11: import triton.language as tl
+  12: from triton.language.extra import libdevice
+  13: 
+  14: from ace_kernels.config import ACEConfig
+  15: 
+  16: ACT_NONE, ACT_SOFTMAX, ACT_SIGMOID = 0, 1, 2
+  17: 
+  18: 
+  19: def act_code(config: ACEConfig, channels: int) -> int:
+  20:     """Kernel activation id; softmax over one channel is the identity (reference)."""
+  21:     if config.activation == "sigmoid":
+  22:         return ACT_SIGMOID
+  23:     if config.activation == "softmax" and channels > 1:
+  24:         return ACT_SOFTMAX
+  25:     return ACT_NONE
+  26: 
+  27: 
+  28: @triton.jit
+  29: def exp_tl(x, PRECISE: tl.constexpr):
+  30:     """``tl.exp`` (fast approximate ex2) or libdevice ``expf`` (as CUDA PyTorch)."""
+  31:     if PRECISE:  # noqa: SIM108 (constexpr branch in a Triton function)
+  32:         y = libdevice.exp(x)
+  33:     else:
+  34:         y = tl.exp(x)
+  35:     return y
+  36: 
+  37: 
+  38: @triton.jit
+  39: def softmax_stats(x_ptr, b, offs, valid, N, C, CP: tl.constexpr, PRECISE: tl.constexpr):
+  40:     """Per-voxel max and sum of exp over the C channels of a block: [BLOCK] each."""
+  41:     chan = tl.arange(0, CP)
+  42:     mask = (chan < C)[:, None] & valid[None, :]
+  43:     x = tl.load(
+  44:         x_ptr + (b * C + chan)[:, None] * N + offs[None, :],
+  45:         mask=mask,
+  46:         other=float("-inf"),
+  47:     ).to(tl.float32)
+  48:     m = tl.where(valid, tl.max(x, axis=0), 0.0)
+  49:     s = tl.sum(exp_tl(x - m[None, :], PRECISE), axis=0)  # masked rows: exp(-inf) = 0
+  50:     return m, tl.where(valid, s, 1.0)
+  51: 
+  52: 
+  53: @triton.jit
+  54: def activate_tl(x, m, s, ACT: tl.constexpr, PRECISE: tl.constexpr):
+  55:     """Probability from logits ``x`` (``m``, ``s`` from ``softmax_stats``)."""
+  56:     if ACT == 1:
+  57:         p = tl.div_rn(exp_tl(x - m, PRECISE), s)
+  58:     elif ACT == 2:
+  59:         p = tl.div_rn(1.0, 1.0 + exp_tl(-x, PRECISE))
+  60:     else:
+  61:         p = x
+  62:     return p
+  63: 
+  64: 
+  65: def channel_pow2(channels: int) -> int:
+  66:     return max(2, int(triton.next_power_of_2(channels)))
+  67: 
+  68: 
+  69: def as_kernel_input(x: torch.Tensor) -> torch.Tensor:
+  70:     """``[B, C, N]`` contiguous view of logits/probabilities (fp32/bf16/fp16 kept)."""
+  71:     if x.dtype not in (torch.float32, torch.bfloat16, torch.float16):
+  72:         x = x.float()
+  73:     return x.reshape(x.shape[0], x.shape[1], -1).contiguous()
+
+--- FILE: src/ace_kernels/kernels/bins.py (107 lines) ---
+   1: """Building blocks: O(1) bin index and tensor-core histogram reduction.
+   2: 
+   3: ``sorted_count`` replaces the O(K) compare loop: ``floor(p * n)`` is within one of
+   4: ``torch.bucketize``'s index for the reference's float32 edge tables (entry j is
+   5: (j + 1) / n up to a few ulp), and two correction rounds against the same table make
+   6: it exact (tests check every float32 within 8 ulp of every edge).
+   7: 
+   8: ``split3`` + ``tl.dot`` replace the ``[BLOCK, K]`` multiply-and-sum reduction: a
+   9: block's histogram is ``onehot[K, BLOCK] @ values[BLOCK, 16]``. The one-hot matrix is
+  10: exact in fp16, and each fp32 value is split into three fp16 parts, so the fp16
+  11: tensor-core products (fp32 accumulation) reproduce the fp32 sums.
+  12: """
+  13: 
+  14: import torch
+  15: import triton
+  16: import triton.language as tl
+  17: 
+  18: from ace_kernels.common import hard_edges
+  19: from ace_kernels.kernels.cache import device_cache
+  20: 
+  21: DOT_COLS = tl.constexpr(16)  # value columns of the reduction matmul
+  22: # split scales 2^11 (fp16 significand bits) and 2^22 appear as literals below:
+  23: # Triton only reads module globals wrapped in tl.constexpr
+  24: 
+  25: 
+  26: @triton.jit
+  27: def _counted(p, t, RIGHT: tl.constexpr):
+  28:     if RIGHT:  # noqa: SIM108 (constexpr branch in a Triton function)
+  29:         hit = p >= t
+  30:     else:
+  31:         hit = p > t
+  32:     return hit
+  33: 
+  34: 
+  35: @triton.jit
+  36: def sorted_count(p, table_ptr, n: tl.constexpr, RIGHT: tl.constexpr):
+  37:     """Number of entries counted for ``p`` (``t < p``, or ``t <= p`` if ``RIGHT``)
+  38:     in a sorted table with entry j ~= (j + 1) / n: ``torch.bucketize``'s index.
+  39:     NaN -> 0 (no comparison holds), +inf -> n, as the compare loop."""
+  40:     g = tl.minimum(tl.maximum(p * n, 0.0), n * 1.0)
+  41:     g = tl.where(p == p, g, 0.0).to(tl.int32)  # non-negative: truncation = floor
+  42:     for _ in tl.static_range(2):
+  43:         up = tl.load(table_ptr + tl.minimum(g, n - 1))
+  44:         g += ((g < n) & _counted(p, up, RIGHT)).to(tl.int32)
+  45:         lo = tl.load(table_ptr + tl.maximum(g - 1, 0))
+  46:         g -= ((g > 0) & ~_counted(p, lo, RIGHT)).to(tl.int32)
+  47:     return g
+  48: 
+  49: 
+  50: @triton.jit
+  51: def split3(v):
+  52:     """fp32 ``v`` = a + b / 2^11 + c / 2^22 (error ~2^-33 |v|), a, b, c exact in fp16
+  53:     (returned as fp32)."""
+  54:     a = v.to(tl.float16).to(tl.float32)
+  55:     r = v - a
+  56:     b = (r * 2048.0).to(tl.float16).to(tl.float32)
+  57:     r = r - b * (1.0 / 2048.0)
+  58:     c = (r * 4194304.0).to(tl.float16).to(tl.float32)
+  59:     return a, b, c
+  60: 
+  61: 
+  62: @triton.jit
+  63: def put3(vals, col, j: tl.constexpr, v):
+  64:     """Write ``split3(v)`` ([BLOCK]) into columns j, j+1, j+2 of ``vals``."""
+  65:     a, b, c = split3(v)
+  66:     vals = tl.where(col == j, a[:, None], vals)
+  67:     vals = tl.where(col == j + 1, b[:, None], vals)
+  68:     return tl.where(col == j + 2, c[:, None], vals)
+  69: 
+  70: 
+  71: @triton.jit
+  72: def column(acc, col, j: tl.constexpr):
+  73:     """Column j of a ``[KP, DOT_COLS]`` accumulator: [KP]."""
+  74:     return tl.sum(tl.where(col == j, acc, 0.0), axis=1)
+  75: 
+  76: 
+  77: @triton.jit
+  78: def join3(acc, col, j: tl.constexpr):
+  79:     """Sum of a value written by ``put3`` at column j."""
+  80:     small = column(acc, col, j + 1) * (1.0 / 2048.0) + column(acc, col, j + 2) * (
+  81:         1.0 / 4194304.0
+  82:     )
+  83:     return column(acc, col, j) + small
+  84: 
+  85: 
+  86: def dot_bins(k: int) -> int:
+  87:     """Bin tile of the matmul path: power of two, >= 16 (tl.dot minimum)."""
+  88:     return max(16, int(triton.next_power_of_2(k)))
+  89: 
+  90: 
+  91: @device_cache
+  92: def edge_table(num_bins: int, device: torch.device) -> torch.Tensor:
+  93:     """``hard_edges``, built once per device: no linspace launch per call."""
+  94:     return hard_edges(num_bins, device).contiguous()
+  95: 
+  96: 
+  97: def prune_dot_configs(
+  98:     configs: list[triton.Config], named_args: dict[str, object], **kwargs: object
+  99: ) -> list[triton.Config]:
+ 100:     """Matmul path: drop tiles whose one-hot operand exceeds shared memory (T4:
+ 101:     64 KiB; measured: BLOCK 512 x 64 bins needs 128 KiB)."""
+ 102:     meta = {**named_args, **kwargs}
+ 103:     if not meta.get("DOT"):
+ 104:         return configs
+ 105:     bins = int(str(meta["KP"]))
+ 106:     fits = [c for c in configs if c.kwargs["BLOCK"] * bins <= 8192]
+ 107:     return fits or configs[:1]
+
+--- FILE: src/ace_kernels/kernels/cache.py (43 lines) ---
+   1: """Per-device constant tensors (bin tables, class weights), built once.
+   2: 
+   3: Built on a helper thread: inside a ``torch.compile(mode="reduce-overhead")``
+   4: region the first call runs during CUDA-graph warm-up, whose allocations from the
+   5: current thread go to the graph's private pool (cudagraph trees route by thread);
+   6: a cached tensor left there is "not tracked as an output" and recording fails.
+   7: The helper thread allocates from the regular pool and synchronizes before the
+   8: tensors are used. The builder's last positional argument is the device.
+   9: """
+  10: 
+  11: import functools
+  12: import threading
+  13: from collections.abc import Callable
+  14: 
+  15: import torch
+  16: 
+  17: 
+  18: def device_cache[T](fn: Callable[..., T]) -> "functools._lru_cache_wrapper[T]":
+  19:     @functools.wraps(fn)
+  20:     def build(*args: object) -> T:
+  21:         device = args[-1]
+  22:         assert isinstance(device, torch.device)
+  23:         if device.type != "cuda":
+  24:             return fn(*args)
+  25:         out: list[T] = []
+  26:         errors: list[BaseException] = []
+  27: 
+  28:         def run() -> None:
+  29:             try:
+  30:                 with torch.cuda.device(device):
+  31:                     out.append(fn(*args))
+  32:                     torch.cuda.current_stream(device).synchronize()
+  33:             except BaseException as e:  # re-raised on the caller's thread
+  34:                 errors.append(e)
+  35: 
+  36:         thread = threading.Thread(target=run, name="ace-device-cache")
+  37:         thread.start()
+  38:         thread.join()
+  39:         if errors:
+  40:             raise errors[0]
+  41:         return out[0]
+  42: 
+  43:     return functools.lru_cache(maxsize=1)(build)
+
+--- FILE: src/ace_kernels/kernels/compound.py (384 lines) ---
+   1: """Fused compound loss (soft mL1-ACE + squared Dice + CE) in one
+   2: forward and one backward pass over the logits, optionally with the network's
+   3: bilinear upsample (``align_corners=False``) fused in.
+   4: 
+   5: Forward (one program per (pixel block, image)): softmax in registers from the
+   6: ``[C, BLOCK]`` logit tile (interpolated from the low-resolution logits on the fly
+   7: with ``UPSAMPLE``), then per image and class the Dice sums ``sum p y``, ``sum p^2``,
+   8: ``sum y``, the CE sum ``logsumexp - x_label`` and the soft-binning ACE
+   9: statistics (as ``soft_hist``). Backward: the same tile, then
+  10: 
+  11:     dL/dp = ACE term (soft_bwd) + a_bc * y + c_bc * p      (Dice, per image/class)
+  12:     dL/dx = p * (dL/dp - sum_c p dL/dp) + s_ce * (p - y)    (softmax, CE)
+  13: 
+  14: written as d logits, or with ``UPSAMPLE`` scattered to the 4 low-resolution taps
+  15: with the bilinear weights (``atomic_add``, as PyTorch's upsample backward).
+  16: 
+  17: Bilinear source index / weights follow PyTorch's ``upsample_bilinear2d`` CUDA
+  18: kernel (``scale = in / out``, ``src = max(scale * (dst + 0.5) - 0.5, 0)``); with
+  19: ``ROUND`` the interpolated logit is rounded to the input dtype, as a plain fp16
+  20: upsample output is (off by default: the AMP training path does not round).
+  21: """
+  22: 
+  23: import torch
+  24: import triton
+  25: import triton.language as tl
+  26: 
+  27: from ace_kernels.kernels.act import channel_pow2, exp_tl
+  28: from ace_kernels.kernels.soft_hist import soft_assign_tl, soft_tables
+  29: 
+  30: _CONFIGS = [
+  31:     triton.Config({"BLOCK": block}, num_warps=warps)
+  32:     for block in (128, 256, 512)
+  33:     for warps in (4, 8)
+  34: ]
+  35: 
+  36: 
+  37: @triton.jit
+  38: def _taps(offs, W, h, w, scale_h, scale_w, UPSAMPLE: tl.constexpr):
+  39:     """Low-resolution tap offsets and bilinear weights for full-res pixels."""
+  40:     if UPSAMPLE:
+  41:         oy = offs // W
+  42:         ox = offs % W
+  43:         sy = tl.maximum(scale_h * (oy.to(tl.float32) + 0.5) - 0.5, 0.0)
+  44:         sx = tl.maximum(scale_w * (ox.to(tl.float32) + 0.5) - 0.5, 0.0)
+  45:         y0 = sy.to(tl.int32)  # non-negative: truncation = floor
+  46:         x0 = sx.to(tl.int32)
+  47:         y0 = tl.minimum(y0, h - 1)
+  48:         x0 = tl.minimum(x0, w - 1)
+  49:         ly = sy - y0.to(tl.float32)
+  50:         lx = sx - x0.to(tl.float32)
+  51:         y1 = tl.minimum(y0 + 1, h - 1)
+  52:         x1 = tl.minimum(x0 + 1, w)
+  53:         i00 = y0 * w + x0
+  54:         i01 = y0 * w + x1
+  55:         i10 = y1 * w + x0
+  56:         i11 = y1 * w + x1
+  57:         hy0 = 1.0 - ly
+  58:         hx0 = 1.0 - lx
+  59:     else:
+  60:         i00 = offs
+  61:         i01 = offs
+  62:         i10 = offs
+  63:         i11 = offs
+  64:         hy0 = tl.full(offs.shape, 1.0, tl.float32)
+  65:         hx0 = hy0
+  66:         ly = tl.zeros(offs.shape, tl.float32)
+  67:         lx = ly
+  68:     return i00, i01, i10, i11, hy0, ly, hx0, lx
+  69: 
+  70: 
+  71: @triton.jit
+  72: def _logit_tile(
+  73:     x_ptr,
+  74:     plane,  # [CP, 1] offsets of the (b, c) planes
+  75:     mask,
+  76:     i00,
+  77:     i01,
+  78:     i10,
+  79:     i11,
+  80:     hy0,
+  81:     ly,
+  82:     hx0,
+  83:     lx,
+  84:     UPSAMPLE: tl.constexpr,
+  85:     ROUND: tl.constexpr,
+  86: ):
+  87:     """``[CP, BLOCK]`` float32 logits at full resolution (0 where masked)."""
+  88:     v00 = tl.load(x_ptr + plane + i00[None, :], mask=mask, other=0.0)
+  89:     if UPSAMPLE:
+  90:         v01 = tl.load(x_ptr + plane + i01[None, :], mask=mask, other=0.0)
+  91:         v10 = tl.load(x_ptr + plane + i10[None, :], mask=mask, other=0.0)
+  92:         v11 = tl.load(x_ptr + plane + i11[None, :], mask=mask, other=0.0)
+  93:         top = hx0[None, :] * v00.to(tl.float32) + lx[None, :] * v01.to(tl.float32)
+  94:         bot = hx0[None, :] * v10.to(tl.float32) + lx[None, :] * v11.to(tl.float32)
+  95:         x = hy0[None, :] * top + ly[None, :] * bot
+  96:         if ROUND:
+  97:             x = x.to(x_ptr.dtype.element_ty).to(tl.float32)
+  98:     else:
+  99:         x = v00.to(tl.float32)
+ 100:     return x
+ 101: 
+ 102: 
+ 103: @triton.jit
+ 104: def _softmax_tile(x, mask, valid, PRECISE: tl.constexpr):
+ 105:     """(p, m, s): probabilities as ``act.activate_tl`` (same exp, IEEE division)."""
+ 106:     xs = tl.where(mask, x, float("-inf"))
+ 107:     m = tl.where(valid, tl.max(xs, axis=0), 0.0)
+ 108:     e = exp_tl(xs - m[None, :], PRECISE)  # masked rows: exp(-inf) = 0
+ 109:     s = tl.where(valid, tl.sum(e, axis=0), 1.0)
+ 110:     p = tl.where(mask, tl.div_rn(e, s[None, :]), 0.0)
+ 111:     return p, m, s
+ 112: 
+ 113: 
+ 114: @triton.autotune(
+ 115:     configs=_CONFIGS,
+ 116:     key=["N", "C", "K", "UPSAMPLE"],
+ 117:     reset_to_zero=["hist_ptr", "sums_ptr"],
+ 118: )
+ 119: @triton.jit
+ 120: def _compound_fwd_kernel(
+ 121:     x_ptr,  # [B, C, LOW] logits (LOW = h * w if UPSAMPLE else N), any float dtype
+ 122:     labels_ptr,  # [B, N] class per full-res pixel (any int / float dtype)
+ 123:     half_ptr,
+ 124:     repl_ptr,
+ 125:     hist_ptr,  # [3, B, C, K] float32, zeroed: weight sum, sum wp, sum wy
+ 126:     sums_ptr,  # [4, B, C] float32, zeroed: sum py, sum p^2, sum y, CE sum (c=0)
+ 127:     N,
+ 128:     C,
+ 129:     LOW,
+ 130:     W,
+ 131:     h,
+ 132:     w,
+ 133:     scale_h,
+ 134:     scale_w,
+ 135:     BCK,
+ 136:     BC,
+ 137:     K: tl.constexpr,
+ 138:     KP: tl.constexpr,
+ 139:     CP: tl.constexpr,
+ 140:     RIGHT: tl.constexpr,
+ 141:     UPSAMPLE: tl.constexpr,
+ 142:     ROUND: tl.constexpr,
+ 143:     PRECISE: tl.constexpr,
+ 144:     BLOCK: tl.constexpr,
+ 145: ):
+ 146:     b = tl.program_id(1)
+ 147:     offs = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+ 148:     valid = offs < N
+ 149:     chan = tl.arange(0, CP)
+ 150:     chan_ok = chan < C
+ 151:     mask = chan_ok[:, None] & valid[None, :]
+ 152:     i00, i01, i10, i11, hy0, ly, hx0, lx = _taps(
+ 153:         offs, W, h, w, scale_h, scale_w, UPSAMPLE
+ 154:     )
+ 155:     plane = ((b * C + chan) * LOW)[:, None]
+ 156:     x = _logit_tile(
+ 157:         x_ptr, plane, mask, i00, i01, i10, i11, hy0, ly, hx0, lx, UPSAMPLE, ROUND
+ 158:     )
+ 159:     p, m, s = _softmax_tile(x, mask, valid, PRECISE)
+ 160:     label = tl.load(labels_ptr + b * N + offs, mask=valid, other=-1).to(tl.int32)
+ 161:     y = ((label[None, :] == chan[:, None]) & mask).to(tl.float32)
+ 162: 
+ 163:     # Dice sums and CE (logsumexp - logit of the label)
+ 164:     row = sums_ptr + b * C + chan
+ 165:     tl.atomic_add(row, tl.sum(p * y, axis=1), mask=chan_ok)
+ 166:     tl.atomic_add(row + BC, tl.sum(p * p, axis=1), mask=chan_ok)
+ 167:     tl.atomic_add(row + 2 * BC, tl.sum(y, axis=1), mask=chan_ok)
+ 168:     x_label = tl.sum(y * p, axis=0)
+ 169:     ce = tl.where(valid, m + tl.log(s) - x_label, 0.0)
+ 170:     tl.atomic_add(sums_ptr + 3 * BC + b * C, tl.sum(ce, axis=0))
+ 171: 
+ 172:     # soft-binning ACE statistics, one class at a time (as soft_hist)
+ 173:     bins = tl.arange(0, KP)
+ 174:     bin_ok = bins < K
+ 175:     for c in range(0, C):
+ 176:         sel = (chan == c)[:, None]
+ 177:         pc = tl.sum(tl.where(sel, p, 0.0), axis=0)
+ 178:         yc = tl.sum(tl.where(sel, y, 0.0), axis=0)
+ 179:         left, right, lw, rw, _ = soft_assign_tl(pc, half_ptr, repl_ptr, K, RIGHT, True)
+ 180:         lw = tl.where(valid, lw, 0.0)
+ 181:         rw = tl.where(valid, rw, 0.0)
+ 182:         wm = (left[:, None] == bins[None, :]).to(tl.float32) * lw[:, None] + (
+ 183:             right[:, None] == bins[None, :]
+ 184:         ).to(tl.float32) * rw[:, None]
+ 185:         out = hist_ptr + (b * C + c) * K + bins
+ 186:         tl.atomic_add(out, tl.sum(wm, axis=0), mask=bin_ok)
+ 187:         tl.atomic_add(out + BCK, tl.sum(wm * pc[:, None], axis=0), mask=bin_ok)
+ 188:         tl.atomic_add(out + 2 * BCK, tl.sum(wm * yc[:, None], axis=0), mask=bin_ok)
+ 189: 
+ 190: 
+ 191: # reset dx between autotune trials: with UPSAMPLE it accumulates (atomic_add)
+ 192: @triton.autotune(
+ 193:     configs=_CONFIGS, key=["N", "C", "K", "UPSAMPLE"], reset_to_zero=["dx_ptr"]
+ 194: )
+ 195: @triton.jit
+ 196: def _compound_bwd_kernel(
+ 197:     x_ptr,
+ 198:     labels_ptr,
+ 199:     coef_ptr,  # [B, C, K] ACE coefficients (epilogue)
+ 200:     d_ptr,  # [B, C, K] mean p - mean y per bin
+ 201:     g_ptr,  # [B, C] d loss / d f_bc (ACE)
+ 202:     dice_ptr,  # [2, B, C] Dice: a_bc (times y), c_bc (times p)
+ 203:     ce_ptr,  # [1] CE scale (d loss / d CE sum)
+ 204:     half_ptr,
+ 205:     repl_ptr,
+ 206:     dx_ptr,  # [B, C, LOW]: d logits (float32 zeroed if UPSAMPLE, else input dtype)
+ 207:     N,
+ 208:     C,
+ 209:     LOW,
+ 210:     W,
+ 211:     h,
+ 212:     w,
+ 213:     scale_h,
+ 214:     scale_w,
+ 215:     BC,
+ 216:     K: tl.constexpr,
+ 217:     CP: tl.constexpr,
+ 218:     RIGHT: tl.constexpr,
+ 219:     UPSAMPLE: tl.constexpr,
+ 220:     ROUND: tl.constexpr,
+ 221:     PRECISE: tl.constexpr,
+ 222:     BLOCK: tl.constexpr,
+ 223: ):
+ 224:     b = tl.program_id(1)
+ 225:     offs = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+ 226:     valid = offs < N
+ 227:     chan = tl.arange(0, CP)
+ 228:     chan_ok = chan < C
+ 229:     mask = chan_ok[:, None] & valid[None, :]
+ 230:     i00, i01, i10, i11, hy0, ly, hx0, lx = _taps(
+ 231:         offs, W, h, w, scale_h, scale_w, UPSAMPLE
+ 232:     )
+ 233:     plane = ((b * C + chan) * LOW)[:, None]
+ 234:     x = _logit_tile(
+ 235:         x_ptr, plane, mask, i00, i01, i10, i11, hy0, ly, hx0, lx, UPSAMPLE, ROUND
+ 236:     )
+ 237:     p, _, _ = _softmax_tile(x, mask, valid, PRECISE)
+ 238:     label = tl.load(labels_ptr + b * N + offs, mask=valid, other=-1).to(tl.int32)
+ 239:     y = ((label[None, :] == chan[:, None]) & mask).to(tl.float32)
+ 240: 
+ 241:     # ACE (as soft_bwd)
+ 242:     left, right, lw, rw, span = soft_assign_tl(p, half_ptr, repl_ptr, K, RIGHT, True)
+ 243:     inv_span = tl.div_rn(1.0, span)
+ 244:     tab = (b * C + chan)[:, None] * K
+ 245:     coef_l = tl.load(coef_ptr + tab + left, mask=mask, other=0.0)
+ 246:     coef_r = tl.load(coef_ptr + tab + right, mask=mask, other=0.0)
+ 247:     d_l = tl.load(d_ptr + tab + left, mask=mask, other=0.0)
+ 248:     d_r = tl.load(d_ptr + tab + right, mask=mask, other=0.0)
+ 249:     g = tl.load(g_ptr + b * C + chan, mask=chan_ok, other=0.0)
+ 250:     resid = p - y
+ 251:     gp = coef_l * (lw - inv_span * (resid - d_l)) + coef_r * (
+ 252:         rw + inv_span * (resid - d_r)
+ 253:     )
+ 254:     gp = gp * g[:, None]
+ 255:     # Dice
+ 256:     da = tl.load(dice_ptr + b * C + chan, mask=chan_ok, other=0.0)
+ 257:     dc = tl.load(dice_ptr + BC + b * C + chan, mask=chan_ok, other=0.0)
+ 258:     gp += da[:, None] * y + dc[:, None] * p
+ 259:     # softmax backward + CE
+ 260:     ce = tl.load(ce_ptr)
+ 261:     dx = p * (gp - tl.sum(p * gp, axis=0)[None, :]) + ce * resid
+ 262:     dx = tl.where(mask, dx, 0.0)
+ 263: 
+ 264:     if UPSAMPLE:
+ 265:         at = dx_ptr + plane
+ 266:         tl.atomic_add(at + i00[None, :], dx * (hy0 * hx0)[None, :], mask=mask)
+ 267:         tl.atomic_add(at + i01[None, :], dx * (hy0 * lx)[None, :], mask=mask)
+ 268:         tl.atomic_add(at + i10[None, :], dx * (ly * hx0)[None, :], mask=mask)
+ 269:         tl.atomic_add(at + i11[None, :], dx * (ly * lx)[None, :], mask=mask)
+ 270:     else:
+ 271:         tl.store(
+ 272:             dx_ptr + plane + offs[None, :], dx.to(dx_ptr.dtype.element_ty), mask=mask
+ 273:         )
+ 274: 
+ 275: 
+ 276: def _geometry(
+ 277:     x: torch.Tensor, size: tuple[int, int]
+ 278: ) -> tuple[int, int, int, int, int, float, float, bool]:
+ 279:     """(N, LOW, W, h, w, scale_h, scale_w, upsample) for logits ``x`` [B,C,h,w]."""
+ 280:     h, w = x.shape[-2], x.shape[-1]
+ 281:     big_h, big_w = size
+ 282:     up = (h, w) != (big_h, big_w)
+ 283:     return big_h * big_w, h * w, big_w, h, w, h / big_h, w / big_w, up
+ 284: 
+ 285: 
+ 286: def compound_stats(
+ 287:     x: torch.Tensor,
+ 288:     labels: torch.Tensor,
+ 289:     size: tuple[int, int],
+ 290:     num_bins: int,
+ 291:     right: bool,
+ 292:     round_input: bool,
+ 293:     precise: bool,
+ 294: ) -> tuple[torch.Tensor, torch.Tensor]:
+ 295:     """``hist [3, B, C, K]`` (soft ACE statistics), ``sums [4, B, C]`` (Dice sums,
+ 296:     CE sum in ``[3, b, 0]``) for logits ``x [B, C, h, w]`` and labels ``[B, N]``."""
+ 297:     b, c = x.shape[:2]
+ 298:     n, low, big_w, h, w, sh, sw, up = _geometry(x, size)
+ 299:     hist = torch.zeros((3, b, c, num_bins), device=x.device, dtype=torch.float32)
+ 300:     sums = torch.zeros((4, b, c), device=x.device, dtype=torch.float32)
+ 301:     half, repl = soft_tables(num_bins, x.device)
+ 302: 
+ 303:     def grid(meta: dict[str, int]) -> tuple[int, int]:
+ 304:         return (triton.cdiv(n, meta["BLOCK"]), b)
+ 305: 
+ 306:     _compound_fwd_kernel[grid](
+ 307:         x,
+ 308:         labels,
+ 309:         half,
+ 310:         repl,
+ 311:         hist,
+ 312:         sums,
+ 313:         n,
+ 314:         c,
+ 315:         low,
+ 316:         big_w,
+ 317:         h,
+ 318:         w,
+ 319:         sh,
+ 320:         sw,
+ 321:         b * c * num_bins,
+ 322:         b * c,
+ 323:         K=num_bins,
+ 324:         KP=max(2, triton.next_power_of_2(num_bins)),
+ 325:         CP=channel_pow2(c),
+ 326:         RIGHT=right,
+ 327:         UPSAMPLE=up,
+ 328:         ROUND=round_input and up and x.dtype != torch.float32,
+ 329:         PRECISE=precise,
+ 330:     )
+ 331:     return hist, sums
+ 332: 
+ 333: 
+ 334: def compound_grad(
+ 335:     x: torch.Tensor,
+ 336:     labels: torch.Tensor,
+ 337:     size: tuple[int, int],
+ 338:     coef: torch.Tensor,
+ 339:     d: torch.Tensor,
+ 340:     g: torch.Tensor,
+ 341:     dice: torch.Tensor,
+ 342:     ce: torch.Tensor,
+ 343:     num_bins: int,
+ 344:     right: bool,
+ 345:     round_input: bool,
+ 346:     precise: bool,
+ 347: ) -> torch.Tensor:
+ 348:     """d loss / d logits ``x`` (same shape and dtype as ``x``)."""
+ 349:     b, c = x.shape[:2]
+ 350:     n, low, big_w, h, w, sh, sw, up = _geometry(x, size)
+ 351:     half, repl = soft_tables(num_bins, x.device)
+ 352:     dx = torch.zeros_like(x, dtype=torch.float32) if up else torch.empty_like(x)
+ 353: 
+ 354:     def grid(meta: dict[str, int]) -> tuple[int, int]:
+ 355:         return (triton.cdiv(n, meta["BLOCK"]), b)
+ 356: 
+ 357:     _compound_bwd_kernel[grid](
+ 358:         x,
+ 359:         labels,
+ 360:         coef.contiguous(),
+ 361:         d.contiguous(),
+ 362:         g.contiguous(),
+ 363:         dice.contiguous(),
+ 364:         ce.reshape(1).contiguous(),
+ 365:         half,
+ 366:         repl,
+ 367:         dx,
+ 368:         n,
+ 369:         c,
+ 370:         low,
+ 371:         big_w,
+ 372:         h,
+ 373:         w,
+ 374:         sh,
+ 375:         sw,
+ 376:         b * c,
+ 377:         K=num_bins,
+ 378:         CP=channel_pow2(c),
+ 379:         RIGHT=right,
+ 380:         UPSAMPLE=up,
+ 381:         ROUND=round_input and up and x.dtype != torch.float32,
+ 382:         PRECISE=precise,
+ 383:     )
+ 384:     return dx.to(x.dtype) if up else dx
+
+--- FILE: src/ace_kernels/kernels/epilogue.py (128 lines) ---
+   1: """Per-bin epilogue in one Triton program.
+   2: 
+   3: Replaces ~50 small PyTorch launches on ``[B, C, K]`` tensors (``coefficients``,
+   4: ``reduce_classes``, the autograd-built reduction jacobian) with one launch: from
+   5: the bin statistics it computes, per (b, c) row and bin, ``d = mean p - mean y``,
+   6: ``coef = sign(d) / (K_ne W)``, the per-class error ``f`` (mean over non-empty
+   7: bins, NaN if none), class presence (``sum_k G_k > 0``), the class weights and the
+   8: reduction, plus ``jac = d loss / d f``. Same formulas and operation order as
+   9: ``v2_autograd.coefficients`` / ``common.reduce_classes`` (IEEE division); only the
+  10: summation order over bins and classes differs (fp32 rounding).
+  11: """
+  12: 
+  13: import torch
+  14: import triton
+  15: import triton.language as tl
+  16: 
+  17: from ace_kernels.common import class_weights
+  18: from ace_kernels.config import ACEConfig
+  19: from ace_kernels.kernels.cache import device_cache
+  20: 
+  21: 
+  22: @triton.jit
+  23: def _epilogue_kernel(
+  24:     weight_ptr,  # [R, K] float32 bin weight (count for hard); R = B * C'
+  25:     sum_p_ptr,  # [R, K]
+  26:     sum_y_ptr,  # [R, K]
+  27:     cls_w_ptr,  # [C'] float32 class weights (ones when unweighted)
+  28:     coef_ptr,  # [R, K] out
+  29:     d_ptr,  # [R, K] out
+  30:     jac_ptr,  # [R] out: d loss / d f
+  31:     f_ptr,  # [R] out: f * present * class weight (reduction "none")
+  32:     loss_ptr,  # [1] out: mean / sum of f_ptr
+  33:     R,
+  34:     CL,  # loss channels C'
+  35:     EMPTY_W,  # soft: a bin is empty below this weight
+  36:     K: tl.constexpr,
+  37:     KP: tl.constexpr,
+  38:     RP: tl.constexpr,
+  39:     HARD: tl.constexpr,
+  40:     IGNORE_EMPTY: tl.constexpr,
+  41:     MEAN: tl.constexpr,
+  42: ):
+  43:     rows = tl.arange(0, RP)
+  44:     bins = tl.arange(0, KP)
+  45:     row_ok = rows < R
+  46:     inside = row_ok[:, None] & (bins < K)[None, :]
+  47:     at = rows[:, None] * K + bins[None, :]
+  48:     weight = tl.load(weight_ptr + at, mask=inside, other=0.0)
+  49:     sum_p = tl.load(sum_p_ptr + at, mask=inside, other=0.0)
+  50:     sum_y = tl.load(sum_y_ptr + at, mask=inside, other=0.0)
+  51:     if HARD:  # noqa: SIM108 (constexpr branch in a Triton function)
+  52:         filled = weight != 0.0
+  53:     else:
+  54:         filled = weight >= EMPTY_W
+  55:     nonempty = filled & inside
+  56:     safe = tl.where(nonempty, weight, 1.0)
+  57:     d = tl.where(nonempty, tl.div_rn(sum_p, safe) - tl.div_rn(sum_y, safe), 0.0)
+  58:     k_ne = tl.sum(nonempty.to(tl.float32), axis=1)  # [RP]
+  59:     err = tl.sum(tl.where(nonempty, tl.abs(d), 0.0), axis=1)
+  60:     f = tl.where(k_ne > 0, tl.div_rn(err, tl.maximum(k_ne, 1.0)), float("nan"))
+  61:     sign = tl.where(d > 0, 1.0, tl.where(d < 0, -1.0, 0.0))
+  62:     denom = tl.maximum(k_ne, 1.0)[:, None] * safe
+  63:     coef = tl.where(nonempty, tl.div_rn(sign, denom), 0.0)
+  64:     tl.store(coef_ptr + at, coef, mask=inside)
+  65:     tl.store(d_ptr + at, d, mask=inside)
+  66: 
+  67:     cls_w = tl.load(cls_w_ptr + rows % CL, mask=row_ok, other=0.0)
+  68:     if IGNORE_EMPTY:
+  69:         present = (tl.sum(sum_y, axis=1) > 0).to(tl.float32)
+  70:         f = f * present
+  71:         scale = cls_w
+  72:     else:
+  73:         scale = cls_w
+  74:     f = f * cls_w
+  75:     total = tl.sum(tl.where(row_ok, f, 0.0), axis=0)
+  76:     if MEAN:
+  77:         total = total / R
+  78:         scale = scale / R
+  79:     tl.store(f_ptr + rows, f, mask=row_ok)
+  80:     tl.store(jac_ptr + rows, scale, mask=row_ok)
+  81:     tl.store(loss_ptr, total)
+  82: 
+  83: 
+  84: @device_cache
+  85: def _class_weight_tensor(
+  86:     weights: tuple[float, ...], device: torch.device
+  87: ) -> torch.Tensor:
+  88:     """Cached on the device: no host->device copy per call (graph capturable)."""
+  89:     return torch.tensor(weights, dtype=torch.float32, device=device)
+  90: 
+  91: 
+  92: def epilogue_triton(
+  93:     hist: torch.Tensor, config: ACEConfig, spatial_ndim: int
+  94: ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+  95:     """(loss, coef, d, jac) from the kernels' ``[3, B, C', K]`` statistics (weight,
+  96:     sum p, sum y), as v5's PyTorch path."""
+  97:     weight, sum_p, sum_y = hist.unbind(0)
+  98:     _, b, cl, k = hist.shape
+  99:     rows = b * cl
+ 100:     weights = class_weights(config, cl) or [1.0] * cl
+ 101:     coef = torch.empty_like(weight)
+ 102:     d = torch.empty_like(weight)
+ 103:     jac = torch.empty((b, cl), device=coef.device, dtype=torch.float32)
+ 104:     f = torch.empty_like(jac)
+ 105:     loss = torch.empty((), device=coef.device, dtype=torch.float32)
+ 106:     _epilogue_kernel[(1,)](
+ 107:         weight,
+ 108:         sum_p,
+ 109:         sum_y,
+ 110:         _class_weight_tensor(tuple(weights), coef.device),
+ 111:         coef,
+ 112:         d,
+ 113:         jac,
+ 114:         f,
+ 115:         loss,
+ 116:         rows,
+ 117:         cl,
+ 118:         config.empty_weight,
+ 119:         K=k,
+ 120:         KP=max(2, int(triton.next_power_of_2(k))),
+ 121:         RP=max(2, int(triton.next_power_of_2(rows))),
+ 122:         HARD=config.binning == "hard",
+ 123:         IGNORE_EMPTY=config.ignore_empty_classes,
+ 124:         MEAN=config.reduction == "mean",
+ 125:     )
+ 126:     if config.reduction == "none":
+ 127:         loss = f.view(b, cl, *([1] * spatial_ndim))
+ 128:     return loss, coef, d, jac
+
+--- FILE: src/ace_kernels/kernels/hard_bwd.py (149 lines) ---
+   1: """Hard-binning backward in one Triton pass (docs/derivation.md).
+   2: 
+   3: Per voxel and channel: ``dL/dp = g_bc * coef[b, c, bin(p)]`` with the tiny
+   4: ``coef`` table from the forward, then the activation backward across channels in
+   5: registers (softmax: ``dx_c = p_c (gp_c - sum_c' p_c' gp_c')``). Reads the
+   6: probabilities once and writes the input gradient once: no voxel-sized
+   7: temporaries (bin indices, gathers) as in the PyTorch backward.
+   8: 
+   9: The probabilities come from the same ``torch.softmax`` as the forward's, so every
+  10: voxel lands in the same bin in both passes (a Triton re-implementation of exp could
+  11: differ by 1 ulp and move exact-edge voxels).
+  12: """
+  13: 
+  14: import torch
+  15: import triton
+  16: import triton.language as tl
+  17: 
+  18: from ace_kernels.config import ACEConfig
+  19: from ace_kernels.kernels.act import activate_tl, softmax_stats
+  20: from ace_kernels.kernels.bins import edge_table, sorted_count
+  21: 
+  22: ACT_NONE, ACT_SOFTMAX, ACT_SIGMOID = 0, 1, 2
+  23: 
+  24: _CONFIGS = [
+  25:     triton.Config({"BLOCK": block}, num_warps=warps)
+  26:     for block in (128, 256, 512, 1024)
+  27:     for warps in (4, 8)
+  28: ]
+  29: 
+  30: 
+  31: @triton.autotune(configs=_CONFIGS, key=["N", "C", "K"])
+  32: @triton.jit
+  33: def _hard_bwd_kernel(
+  34:     x_ptr,  # [B, C, N] probabilities, or logits if FROM_LOGITS (any float dtype)
+  35:     coef_ptr,  # [B, C - OFFSET, K] float32: sign(d) / (K_ne W), 0 for empty bins
+  36:     g_ptr,  # [B, C - OFFSET] float32: dL/df_bc
+  37:     edges_ptr,  # [K] float32
+  38:     dx_ptr,  # [B, C, N] float32 output: dL/d(logits)
+  39:     N,
+  40:     C,
+  41:     OFFSET: tl.constexpr,  # 1 when the background channel is excluded from the loss
+  42:     K: tl.constexpr,
+  43:     CP: tl.constexpr,  # next power of two >= C
+  44:     RIGHT: tl.constexpr,
+  45:     ACT: tl.constexpr,
+  46:     FROM_LOGITS: tl.constexpr,  # recompute the activation in-kernel (fused)
+  47:     DIRECT: tl.constexpr,  # O(1) bin index, as the forward (bins.sorted_count)
+  48:     PRECISE: tl.constexpr,  # libdevice exp, as the forward
+  49:     BLOCK: tl.constexpr,
+  50: ):
+  51:     # voxel blocks on grid axis 0 (up to 2^31 - 1 programs); axis 1 is limited to
+  52:     # 65535, which 256^3 volumes exceed (measured: "invalid argument" on a T4)
+  53:     b = tl.program_id(1)
+  54:     offs = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+  55:     valid = offs < N
+  56:     chan = tl.arange(0, CP)
+  57:     chan_ok = chan < C
+  58:     mask = chan_ok[:, None] & valid[None, :]
+  59:     ptrs = b * C * N + chan[:, None] * N + offs[None, :]
+  60:     if FROM_LOGITS:  # same functions as the forward kernels -> same bins
+  61:         m, s = softmax_stats(x_ptr, b, offs, valid, N, C, CP, PRECISE)
+  62:         x = tl.load(x_ptr + ptrs, mask=mask, other=0.0).to(tl.float32)
+  63:         p = tl.where(mask, activate_tl(x, m[None, :], s[None, :], ACT, PRECISE), 0.0)
+  64:     else:
+  65:         p = tl.load(x_ptr + ptrs, mask=mask, other=0.0).to(tl.float32)  # [CP, BLOCK]
+  66: 
+  67:     if DIRECT:
+  68:         idx = sorted_count(p, edges_ptr, K, RIGHT)
+  69:     else:
+  70:         idx = tl.zeros([CP, BLOCK], dtype=tl.int32)
+  71:         for k in tl.static_range(K):
+  72:             edge = tl.load(edges_ptr + k)
+  73:             if RIGHT:
+  74:                 idx += (p >= edge).to(tl.int32)
+  75:             else:
+  76:                 idx += (p > edge).to(tl.int32)
+  77: 
+  78:     c_loss = C - OFFSET  # channels that enter the loss
+  79:     row = chan - OFFSET
+  80:     in_loss = (row >= 0) & chan_ok
+  81:     coef = tl.load(
+  82:         coef_ptr + (b * c_loss + row)[:, None] * K + idx,
+  83:         mask=in_loss[:, None] & valid[None, :],
+  84:         other=0.0,
+  85:     )
+  86:     g = tl.load(g_ptr + b * c_loss + row, mask=in_loss, other=0.0)
+  87:     gp = coef * g[:, None]  # dL/dp, 0 for the dropped background channel
+  88: 
+  89:     if ACT == 1:  # softmax over channels
+  90:         dx = p * (gp - tl.sum(p * gp, axis=0)[None, :])
+  91:     elif ACT == 2:  # sigmoid
+  92:         dx = gp * p * (1.0 - p)
+  93:     else:
+  94:         dx = gp
+  95:     tl.store(dx_ptr + ptrs, dx.to(dx_ptr.dtype.element_ty), mask=mask)
+  96: 
+  97: 
+  98: def hard_input_grad_triton(
+  99:     probs: torch.Tensor,
+ 100:     coef: torch.Tensor,
+ 101:     g: torch.Tensor,
+ 102:     config: ACEConfig,
+ 103:     from_logits: bool = False,
+ 104:     direct: bool = False,
+ 105:     precise: bool = False,
+ 106: ) -> torch.Tensor:
+ 107:     """``dL/d(input)`` [B, C, N] from all-channel ``probs`` and the forward's ``coef``.
+ 108: 
+ 109:     With ``from_logits``, ``probs`` holds the logits (fp32/bf16/fp16) and the
+ 110:     activation is recomputed in-kernel; the gradient has the logits' dtype.
+ 111: 
+ 112:     ``coef`` and ``g`` cover the loss channels (C - 1 when the background is
+ 113:     dropped). Softmax with one channel is the identity, as in the reference.
+ 114:     """
+ 115:     probs = probs.contiguous()
+ 116:     if not probs.is_cuda or (probs.dtype != torch.float32 and not from_logits):
+ 117:         raise ValueError("hard_input_grad_triton needs float32 CUDA probabilities")
+ 118:     b, c, n = probs.shape
+ 119:     k = config.num_bins
+ 120:     offset = c - coef.shape[1]
+ 121:     if config.activation == "sigmoid":
+ 122:         act = ACT_SIGMOID
+ 123:     elif config.activation == "softmax" and c > 1:
+ 124:         act = ACT_SOFTMAX
+ 125:     else:
+ 126:         act = ACT_NONE
+ 127:     dx = torch.empty_like(probs)
+ 128: 
+ 129:     def grid(meta: dict[str, int]) -> tuple[int, int]:
+ 130:         return (triton.cdiv(n, meta["BLOCK"]), b)
+ 131: 
+ 132:     _hard_bwd_kernel[grid](
+ 133:         probs,
+ 134:         coef.contiguous().float(),
+ 135:         g.contiguous().float(),
+ 136:         edge_table(k, probs.device),
+ 137:         dx,
+ 138:         n,
+ 139:         c,
+ 140:         OFFSET=offset,
+ 141:         K=k,
+ 142:         CP=max(2, triton.next_power_of_2(c)),
+ 143:         RIGHT=config.right,
+ 144:         ACT=act,
+ 145:         FROM_LOGITS=from_logits,
+ 146:         DIRECT=direct,
+ 147:         PRECISE=precise,
+ 148:     )
+ 149:     return dx
+
+--- FILE: src/ace_kernels/kernels/hard_hist.py (233 lines) ---
+   1: """Hard-binning statistics with per-block private histograms (Triton).
+   2: 
+   3: Replaces ``binning.hard_stats``' three contended ``scatter_add`` calls (millions of
+   4: voxels adding into K addresses per slice) with: each program bins a block of
+   5: voxels for every channel, reduces its block into a private ``[K]`` histogram in
+   6: registers (``[BLOCK, K]`` compare mask + ``tl.sum``), and issues one atomic add per
+   7: bin and statistic. Atomics per slice drop from N to ``3 K * N / BLOCK``.
+   8: 
+   9: Bins are counted against the reference's float32 edge tensor with the same
+  10: comparison as ``torch.bucketize``: ``right=False`` -> number of edges < p,
+  11: ``right=True`` -> number of edges <= p. Bit-identical bin assignment.
+  12: 
+  13: Kernel options (constexpr, ``bins.py``): ``DIRECT`` computes that count in O(1)
+  14: instead of K compares; ``DOT`` reduces the block with a tensor-core matmul
+  15: (one-hot ``[KP, BLOCK]`` @ values ``[BLOCK, 16]``) instead of three
+  16: ``[BLOCK, KP]`` multiply-and-sum passes. ``DOT`` needs p in [0, 1] and 0/1 targets
+  17: (activation + class-index labels), where it is exact up to fp32 summation order.
+  18: """
+  19: 
+  20: import torch
+  21: import triton
+  22: import triton.language as tl
+  23: 
+  24: from ace_kernels.binning import BinStats
+  25: from ace_kernels.common import Prepared
+  26: from ace_kernels.config import ACEConfig
+  27: from ace_kernels.kernels.act import (
+  28:     ACT_NONE,
+  29:     act_code,
+  30:     activate_tl,
+  31:     channel_pow2,
+  32:     softmax_stats,
+  33: )
+  34: from ace_kernels.kernels.bins import (
+  35:     DOT_COLS,
+  36:     column,
+  37:     dot_bins,
+  38:     edge_table,
+  39:     join3,
+  40:     prune_dot_configs,
+  41:     put3,
+  42:     sorted_count,
+  43: )
+  44: 
+  45: _CONFIGS = [
+  46:     triton.Config({"BLOCK": block}, num_warps=warps)
+  47:     for block in (128, 256, 512)
+  48:     for warps in (4, 8)
+  49: ]
+  50: 
+  51: 
+  52: @triton.autotune(
+  53:     configs=_CONFIGS,
+  54:     key=["N", "C", "K", "DOT"],
+  55:     reset_to_zero=["out_ptr"],
+  56:     prune_configs_by={"early_config_prune": prune_dot_configs},
+  57: )
+  58: @triton.jit
+  59: def _hard_hist_kernel(
+  60:     x_ptr,  # [B, C, N] probabilities (ACT none) or logits, any float dtype
+  61:     labels_ptr,  # [B, N] int64 class per voxel, indexing x's channels; -1: none
+  62:     onehot_ptr,  # [B, C, N] float targets aligned with x; if not USE_LABELS
+  63:     edges_ptr,  # [K] float32 upper bin edges (reference linspace)
+  64:     out_ptr,  # [3, B, C - OFFSET, K] float32, zeroed: count, sum p, sum y
+  65:     N,
+  66:     C,  # channels of x
+  67:     BCK,  # B * (C - OFFSET) * K: stride between the three statistics
+  68:     K: tl.constexpr,
+  69:     KP: tl.constexpr,  # next power of two >= K (tl.arange needs a power of 2)
+  70:     CP: tl.constexpr,  # next power of two >= C (softmax tile)
+  71:     OFFSET: tl.constexpr,  # 1: channel 0 (background) is not in the loss
+  72:     ACT: tl.constexpr,  # activation applied in-kernel (act.py)
+  73:     RIGHT: tl.constexpr,
+  74:     USE_LABELS: tl.constexpr,
+  75:     DIRECT: tl.constexpr,  # O(1) bin index (bins.sorted_count)
+  76:     DOT: tl.constexpr,  # tensor-core reduction (bins.put3 / join3)
+  77:     PRECISE: tl.constexpr,  # libdevice exp in the activation
+  78:     BLOCK: tl.constexpr,
+  79: ):
+  80:     # voxel blocks on grid axis 0 (up to 2^31 - 1 programs); axis 1 is limited to
+  81:     # 65535, which 256^3 volumes exceed (measured: "invalid argument" on a T4)
+  82:     b = tl.program_id(1)
+  83:     offs = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+  84:     valid = offs < N
+  85:     bins = tl.arange(0, KP)
+  86:     bin_ok = bins < K
+  87:     if USE_LABELS:
+  88:         label = tl.load(labels_ptr + b * N + offs, mask=valid, other=-1)
+  89:     m = tl.zeros([BLOCK], dtype=tl.float32)
+  90:     s = tl.full([BLOCK], 1.0, dtype=tl.float32)
+  91:     if ACT == 1:
+  92:         m, s = softmax_stats(x_ptr, b, offs, valid, N, C, CP, PRECISE)
+  93:     for c in range(OFFSET, C):
+  94:         base = (b * C + c) * N
+  95:         x = tl.load(x_ptr + base + offs, mask=valid, other=0.0).to(tl.float32)
+  96:         p = tl.where(valid, activate_tl(x, m, s, ACT, PRECISE), 0.0)
+  97:         if DIRECT:
+  98:             idx = sorted_count(p, edges_ptr, K, RIGHT)
+  99:         else:
+ 100:             idx = tl.zeros([BLOCK], dtype=tl.int32)
+ 101:             for k in tl.static_range(K):
+ 102:                 edge = tl.load(edges_ptr + k)
+ 103:                 if RIGHT:
+ 104:                     idx += (p >= edge).to(tl.int32)
+ 105:                 else:
+ 106:                     idx += (p > edge).to(tl.int32)
+ 107:         if USE_LABELS:
+ 108:             y = ((label == c) & valid).to(tl.float32)
+ 109:         else:
+ 110:             y = tl.load(onehot_ptr + base + offs, mask=valid, other=0.0).to(tl.float32)
+ 111:         if DOT:
+ 112:             col = tl.arange(0, DOT_COLS)[None, :]
+ 113:             vals = tl.where(col == 0, 1.0, tl.where(col == 1, y[:, None], 0.0))
+ 114:             vals = put3(vals, col, 2, p)
+ 115:             onehot_t = (bins[:, None] == idx[None, :]) & valid[None, :]
+ 116:             acc = tl.dot(onehot_t.to(tl.float16), vals.to(tl.float16))  # [KP, 16]
+ 117:             count = column(acc, col, 0)
+ 118:             sum_y = column(acc, col, 1)
+ 119:             sum_p = join3(acc, col, 2)
+ 120:         else:
+ 121:             hit = ((idx[:, None] == bins[None, :]) & valid[:, None]).to(tl.float32)
+ 122:             count = tl.sum(hit, axis=0)
+ 123:             sum_p = tl.sum(hit * p[:, None], axis=0)
+ 124:             sum_y = tl.sum(hit * y[:, None], axis=0)
+ 125:         out = out_ptr + (b * (C - OFFSET) + c - OFFSET) * K + bins
+ 126:         tl.atomic_add(out, count, mask=bin_ok)
+ 127:         tl.atomic_add(out + BCK, sum_p, mask=bin_ok)
+ 128:         tl.atomic_add(out + 2 * BCK, sum_y, mask=bin_ok)
+ 129: 
+ 130: 
+ 131: def hard_stats_triton(prep: Prepared, config: ACEConfig) -> BinStats:
+ 132:     """Same result as ``binning.hard_stats`` (float32, CUDA)."""
+ 133:     p = prep.probs.contiguous()
+ 134:     if p.dtype != torch.float32 or not p.is_cuda:
+ 135:         raise ValueError("hard_stats_triton needs float32 CUDA probabilities")
+ 136:     b, c, n = p.shape
+ 137:     k = config.num_bins
+ 138:     out = torch.zeros((3, b, c, k), device=p.device, dtype=torch.float32)
+ 139:     use_labels = prep.labels is not None
+ 140:     labels = prep.labels.contiguous() if prep.labels is not None else p
+ 141:     onehot = p if prep.onehot is None else prep.onehot.contiguous().float()
+ 142:     edges = edge_table(k, p.device)
+ 143: 
+ 144:     def grid(meta: dict[str, int]) -> tuple[int, int]:
+ 145:         return (triton.cdiv(n, meta["BLOCK"]), b)
+ 146: 
+ 147:     _hard_hist_kernel[grid](
+ 148:         p,
+ 149:         labels,
+ 150:         onehot,
+ 151:         edges,
+ 152:         out,
+ 153:         n,
+ 154:         c,
+ 155:         b * c * k,
+ 156:         K=k,
+ 157:         KP=max(2, triton.next_power_of_2(k)),  # arange of size 1 is degenerate
+ 158:         CP=2,
+ 159:         OFFSET=0,
+ 160:         ACT=ACT_NONE,
+ 161:         RIGHT=config.right,
+ 162:         USE_LABELS=use_labels,
+ 163:         DIRECT=False,
+ 164:         DOT=False,
+ 165:         PRECISE=False,
+ 166:     )
+ 167:     count, sum_p, sum_y = out.unbind(0)
+ 168:     return BinStats(count, sum_p, sum_y, count == 0)
+ 169: 
+ 170: 
+ 171: def hard_stats_fused(
+ 172:     x: torch.Tensor,
+ 173:     target: torch.Tensor,
+ 174:     config: ACEConfig,
+ 175:     direct: bool = False,
+ 176:     dot: bool = False,
+ 177:     precise: bool = False,
+ 178: ) -> BinStats:
+ 179:     """``hard_hist_fused`` as ``BinStats`` (count, sum p, sum y, empty)."""
+ 180:     count, sum_p, sum_y = hard_hist_fused(
+ 181:         x, target, config, direct, dot, precise
+ 182:     ).unbind(0)
+ 183:     return BinStats(count, sum_p, sum_y, count == 0)
+ 184: 
+ 185: 
+ 186: def hard_hist_fused(
+ 187:     x: torch.Tensor,
+ 188:     target: torch.Tensor,
+ 189:     config: ACEConfig,
+ 190:     direct: bool = False,
+ 191:     dot: bool = False,
+ 192:     precise: bool = False,
+ 193: ) -> torch.Tensor:
+ 194:     """``[3, B, C', K]`` count, sum p, sum y straight from logits ``x`` [B, C, N]
+ 195:     (activation in-kernel).
+ 196: 
+ 197:     ``target``: ``[B, N]`` class indices (original numbering) when ``to_onehot_y``
+ 198:     and C > 1, else ``[B, C, N]`` targets. Covers the loss channels (C - 1 when the
+ 199:     background is dropped). ``direct`` / ``dot`` / ``precise``: kernel options
+ 200:     (``dot`` is used only where it is exact: activation and class-index labels).
+ 201:     """
+ 202:     b, c, n = x.shape
+ 203:     k = config.num_bins
+ 204:     offset = 1 if (not config.include_background and c > 1) else 0
+ 205:     out = torch.zeros((3, b, c - offset, k), device=x.device, dtype=torch.float32)
+ 206:     use_labels = target.dim() == 2
+ 207:     act = act_code(config, c)
+ 208:     dot = dot and use_labels and act != ACT_NONE
+ 209: 
+ 210:     def grid(meta: dict[str, int]) -> tuple[int, int]:
+ 211:         return (triton.cdiv(n, meta["BLOCK"]), b)
+ 212: 
+ 213:     _hard_hist_kernel[grid](
+ 214:         x,
+ 215:         target if use_labels else x,
+ 216:         x if use_labels else target,
+ 217:         edge_table(k, x.device),
+ 218:         out,
+ 219:         n,
+ 220:         c,
+ 221:         b * (c - offset) * k,
+ 222:         K=k,
+ 223:         KP=dot_bins(k) if dot else max(2, triton.next_power_of_2(k)),
+ 224:         CP=channel_pow2(c),
+ 225:         OFFSET=offset,
+ 226:         ACT=act,
+ 227:         RIGHT=config.right,
+ 228:         USE_LABELS=use_labels,
+ 229:         DIRECT=direct,
+ 230:         DOT=dot,
+ 231:         PRECISE=precise,
+ 232:     )
+ 233:     return out
+
+--- FILE: src/ace_kernels/kernels/soft_bwd.py (163 lines) ---
+   1: """Soft-binning backward in one Triton pass (docs/derivation.md).
+   2: 
+   3: Per voxel and loss channel, with the two bins l, r the probability contributes to:
+   4: 
+   5:     dL/dp = g_bc * ( coef[l] * (lw - (p - y - d[l]) / S)
+   6:                    + coef[r] * (rw + (p - y - d[r]) / S) )
+   7: 
+   8: (``w'_l = -1/S``, ``w'_r = +1/S``), then the activation backward across channels in
+   9: registers, as in ``hard_bwd``. Bins and weights come from the same
+  10: ``soft_assign_tl`` as the forward kernel, on the same ``torch.softmax`` output.
+  11: """
+  12: 
+  13: import torch
+  14: import triton
+  15: import triton.language as tl
+  16: 
+  17: from ace_kernels.config import ACEConfig
+  18: from ace_kernels.kernels.act import activate_tl, softmax_stats
+  19: from ace_kernels.kernels.hard_bwd import ACT_NONE, ACT_SIGMOID, ACT_SOFTMAX
+  20: from ace_kernels.kernels.soft_hist import soft_assign_tl, soft_tables
+  21: 
+  22: _CONFIGS = [
+  23:     triton.Config({"BLOCK": block}, num_warps=warps)
+  24:     for block in (128, 256, 512)
+  25:     for warps in (4, 8)
+  26: ]
+  27: 
+  28: 
+  29: @triton.autotune(configs=_CONFIGS, key=["N", "C", "K"])
+  30: @triton.jit
+  31: def _soft_bwd_kernel(
+  32:     x_ptr,  # [B, C, N] probabilities, or logits if FROM_LOGITS (any float dtype)
+  33:     labels_ptr,  # [B, N] int64 original class index (unshifted); if USE_LABELS
+  34:     onehot_ptr,  # [B, C, N] float32 targets over ALL channels; if not USE_LABELS
+  35:     coef_ptr,  # [B, C - OFFSET, K] float32
+  36:     d_ptr,  # [B, C - OFFSET, K] float32: mean p - mean y per bin
+  37:     g_ptr,  # [B, C - OFFSET] float32: dL/df_bc
+  38:     half_ptr,
+  39:     repl_ptr,
+  40:     dx_ptr,  # [B, C, N] float32 output
+  41:     N,
+  42:     C,
+  43:     OFFSET: tl.constexpr,
+  44:     K: tl.constexpr,
+  45:     CP: tl.constexpr,
+  46:     RIGHT: tl.constexpr,
+  47:     ACT: tl.constexpr,
+  48:     FROM_LOGITS: tl.constexpr,  # recompute the activation in-kernel (fused)
+  49:     DIRECT: tl.constexpr,  # O(1) bin index, as the forward (bins.sorted_count)
+  50:     PRECISE: tl.constexpr,  # libdevice exp, as the forward
+  51:     USE_LABELS: tl.constexpr,
+  52:     BLOCK: tl.constexpr,
+  53: ):
+  54:     b = tl.program_id(1)
+  55:     offs = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+  56:     valid = offs < N
+  57:     chan = tl.arange(0, CP)
+  58:     chan_ok = chan < C
+  59:     mask = chan_ok[:, None] & valid[None, :]
+  60:     ptrs = b * C * N + chan[:, None] * N + offs[None, :]
+  61:     if FROM_LOGITS:  # same functions as the forward kernels -> same bins
+  62:         m, s = softmax_stats(x_ptr, b, offs, valid, N, C, CP, PRECISE)
+  63:         x = tl.load(x_ptr + ptrs, mask=mask, other=0.0).to(tl.float32)
+  64:         p = tl.where(mask, activate_tl(x, m[None, :], s[None, :], ACT, PRECISE), 0.0)
+  65:     else:
+  66:         p = tl.load(x_ptr + ptrs, mask=mask, other=0.0).to(tl.float32)  # [CP, BLOCK]
+  67:     if USE_LABELS:
+  68:         label = tl.load(labels_ptr + b * N + offs, mask=valid, other=-1)
+  69:         y = (label[None, :] == chan[:, None]).to(tl.float32)
+  70:     else:
+  71:         y = tl.load(onehot_ptr + ptrs, mask=mask, other=0.0).to(tl.float32)
+  72: 
+  73:     left, right, lw, rw, span = soft_assign_tl(p, half_ptr, repl_ptr, K, RIGHT, DIRECT)
+  74:     inv_span = tl.div_rn(1.0, span)
+  75: 
+  76:     c_loss = C - OFFSET
+  77:     row = chan - OFFSET
+  78:     in_loss = (row >= 0) & chan_ok
+  79:     tab = (b * c_loss + row)[:, None] * K
+  80:     lmask = in_loss[:, None] & valid[None, :]
+  81:     coef_l = tl.load(coef_ptr + tab + left, mask=lmask, other=0.0)
+  82:     coef_r = tl.load(coef_ptr + tab + right, mask=lmask, other=0.0)
+  83:     d_l = tl.load(d_ptr + tab + left, mask=lmask, other=0.0)
+  84:     d_r = tl.load(d_ptr + tab + right, mask=lmask, other=0.0)
+  85:     g = tl.load(g_ptr + b * c_loss + row, mask=in_loss, other=0.0)
+  86: 
+  87:     resid = p - y
+  88:     gp = coef_l * (lw - inv_span * (resid - d_l)) + coef_r * (
+  89:         rw + inv_span * (resid - d_r)
+  90:     )
+  91:     gp = gp * g[:, None]
+  92: 
+  93:     if ACT == 1:
+  94:         dx = p * (gp - tl.sum(p * gp, axis=0)[None, :])
+  95:     elif ACT == 2:
+  96:         dx = gp * p * (1.0 - p)
+  97:     else:
+  98:         dx = gp
+  99:     tl.store(dx_ptr + ptrs, dx.to(dx_ptr.dtype.element_ty), mask=mask)
+ 100: 
+ 101: 
+ 102: def soft_input_grad_triton(
+ 103:     probs: torch.Tensor,
+ 104:     target: torch.Tensor,
+ 105:     coef: torch.Tensor,
+ 106:     d: torch.Tensor,
+ 107:     g: torch.Tensor,
+ 108:     config: ACEConfig,
+ 109:     from_logits: bool = False,
+ 110:     direct: bool = False,
+ 111:     precise: bool = False,
+ 112: ) -> torch.Tensor:
+ 113:     """``dL/d(input)`` [B, C, N] for soft binning.
+ 114: 
+ 115:     ``target``: ``[B, 1, ...]`` class indices when ``config.to_onehot_y`` (and C > 1),
+ 116:     else targets with the input's channels. ``coef``, ``d``, ``g`` cover the loss
+ 117:     channels (C - 1 when the background is dropped). With ``from_logits``,
+ 118:     ``probs`` holds the logits and the activation is recomputed in-kernel.
+ 119:     """
+ 120:     probs = probs.contiguous()
+ 121:     if not probs.is_cuda or (probs.dtype != torch.float32 and not from_logits):
+ 122:         raise ValueError("soft_input_grad_triton needs float32 CUDA probabilities")
+ 123:     b, c, n = probs.shape
+ 124:     k = config.num_bins
+ 125:     offset = c - coef.shape[1]
+ 126:     use_labels = config.to_onehot_y and c > 1
+ 127:     labels = target.reshape(b, n).long().contiguous() if use_labels else probs
+ 128:     onehot = probs if use_labels else target.reshape(b, c, n).float().contiguous()
+ 129:     if config.activation == "sigmoid":
+ 130:         act = ACT_SIGMOID
+ 131:     elif config.activation == "softmax" and c > 1:
+ 132:         act = ACT_SOFTMAX
+ 133:     else:
+ 134:         act = ACT_NONE
+ 135:     half, repl = soft_tables(k, probs.device)
+ 136:     dx = torch.empty_like(probs)
+ 137: 
+ 138:     def grid(meta: dict[str, int]) -> tuple[int, int]:
+ 139:         return (triton.cdiv(n, meta["BLOCK"]), b)
+ 140: 
+ 141:     _soft_bwd_kernel[grid](
+ 142:         probs,
+ 143:         labels,
+ 144:         onehot,
+ 145:         coef.contiguous().float(),
+ 146:         d.contiguous().float(),
+ 147:         g.contiguous().float(),
+ 148:         half,
+ 149:         repl,
+ 150:         dx,
+ 151:         n,
+ 152:         c,
+ 153:         OFFSET=offset,
+ 154:         K=k,
+ 155:         CP=max(2, triton.next_power_of_2(c)),
+ 156:         RIGHT=config.right,
+ 157:         ACT=act,
+ 158:         FROM_LOGITS=from_logits,
+ 159:         DIRECT=direct,
+ 160:         PRECISE=precise,
+ 161:         USE_LABELS=use_labels,
+ 162:     )
+ 163:     return dx
+
+--- FILE: src/ace_kernels/kernels/soft_hist.py (270 lines) ---
+   1: """Soft-binning statistics with per-block private histograms (Triton).
+   2: 
+   3: Each probability contributes to its two neighbouring bin centres with linear
+   4: interpolation weights (docs/derivation.md), exactly as ``common.soft_assign``:
+   5: 
+   6: - half-bin index ``h`` = number of half boundaries ``< p`` (``<= p`` if ``right``),
+   7:   counted against the reference's float32 boundary tensor: bit-identical bins;
+   8: - left / right bins ``max(h - 1, 0) // 2`` and ``min(h + 1, 2K - 1) // 2``;
+   9: - distances to the replicated centres table (with the reference's +-10000
+  10:   sentinels), weights ``lw = right_dist / S``, ``rw = left_dist / S`` with IEEE
+  11:   round-to-nearest division (``tl.div_rn``) like PyTorch's ``/``.
+  12: 
+  13: A block's contributions are reduced into private ``[K]`` histograms through the
+  14: ``[BLOCK, K]`` weight matrix ``hit_left * lw + hit_right * rw`` (end bins, where
+  15: left == right, simply add up), then one atomic add per bin and statistic.
+  16: 
+  17: Kernel options as in ``hard_hist``: ``DIRECT`` (O(1) half-bin index) and
+  18: ``DOT`` (tensor-core reduction: ``onehot_left @ values_left + onehot_right @
+  19: values_right``, values = split weight, weight * p, weight * y).
+  20: """
+  21: 
+  22: import torch
+  23: import triton
+  24: import triton.language as tl
+  25: 
+  26: from ace_kernels.binning import BinStats
+  27: from ace_kernels.common import Prepared, soft_half_boundaries
+  28: from ace_kernels.config import ACEConfig
+  29: from ace_kernels.kernels.act import (
+  30:     ACT_NONE,
+  31:     act_code,
+  32:     activate_tl,
+  33:     channel_pow2,
+  34:     softmax_stats,
+  35: )
+  36: from ace_kernels.kernels.bins import (
+  37:     DOT_COLS,
+  38:     dot_bins,
+  39:     join3,
+  40:     prune_dot_configs,
+  41:     put3,
+  42:     sorted_count,
+  43: )
+  44: from ace_kernels.kernels.cache import device_cache
+  45: 
+  46: _CONFIGS = [
+  47:     triton.Config({"BLOCK": block}, num_warps=warps)
+  48:     for block in (128, 256, 512)
+  49:     for warps in (4, 8)
+  50: ]
+  51: 
+  52: 
+  53: @triton.jit
+  54: def soft_assign_tl(
+  55:     p,
+  56:     half_ptr,
+  57:     repl_ptr,
+  58:     K: tl.constexpr,
+  59:     RIGHT: tl.constexpr,
+  60:     DIRECT: tl.constexpr,
+  61: ):
+  62:     """Left/right bins, weights and span S for probabilities ``p`` (any shape)."""
+  63:     if DIRECT:  # half boundaries half[1:], 2K values, entry j ~= (j + 1) / 2K
+  64:         h = sorted_count(p, half_ptr + 1, 2 * K, RIGHT)
+  65:     else:
+  66:         h = tl.zeros(p.shape, dtype=tl.int32)
+  67:         for j in tl.static_range(2 * K):
+  68:             bound = tl.load(half_ptr + 1 + j)
+  69:             if RIGHT:
+  70:                 h += (p >= bound).to(tl.int32)
+  71:             else:
+  72:                 h += (p > bound).to(tl.int32)
+  73:     left = tl.maximum(h - 1, 0) // 2
+  74:     right = tl.minimum(h + 1, 2 * K - 1) // 2
+  75:     left_dist = p - tl.load(repl_ptr + h)
+  76:     right_dist = tl.load(repl_ptr + h + 2) - p
+  77:     span = left_dist + right_dist
+  78:     lw = tl.div_rn(right_dist, span)
+  79:     rw = tl.div_rn(left_dist, span)
+  80:     return left, right, lw, rw, span
+  81: 
+  82: 
+  83: @triton.autotune(
+  84:     configs=_CONFIGS,
+  85:     key=["N", "C", "K", "DOT"],
+  86:     reset_to_zero=["out_ptr"],
+  87:     prune_configs_by={"early_config_prune": prune_dot_configs},
+  88: )
+  89: @triton.jit
+  90: def _soft_hist_kernel(
+  91:     x_ptr,  # [B, C, N] probabilities (ACT none) or logits, any float dtype
+  92:     labels_ptr,  # [B, N] int64 class per voxel, indexing x's channels; -1: none
+  93:     onehot_ptr,  # [B, C, N] float targets aligned with x; if not USE_LABELS
+  94:     half_ptr,  # [2K + 1] float32 half boundaries (reference linspace)
+  95:     repl_ptr,  # [2K + 2] float32: -10000, c0, c0, c1, c1, ..., 10000
+  96:     out_ptr,  # [3, B, C - OFFSET, K] float32, zeroed: weight sum, sum wp, sum wy
+  97:     N,
+  98:     C,
+  99:     BCK,  # B * (C - OFFSET) * K
+ 100:     K: tl.constexpr,
+ 101:     KP: tl.constexpr,
+ 102:     CP: tl.constexpr,
+ 103:     OFFSET: tl.constexpr,
+ 104:     ACT: tl.constexpr,
+ 105:     RIGHT: tl.constexpr,
+ 106:     USE_LABELS: tl.constexpr,
+ 107:     DIRECT: tl.constexpr,
+ 108:     DOT: tl.constexpr,
+ 109:     PRECISE: tl.constexpr,
+ 110:     BLOCK: tl.constexpr,
+ 111: ):
+ 112:     b = tl.program_id(1)  # voxel blocks on axis 0: axis 1 is limited to 65535
+ 113:     offs = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+ 114:     valid = offs < N
+ 115:     bins = tl.arange(0, KP)
+ 116:     bin_ok = bins < K
+ 117:     if USE_LABELS:
+ 118:         label = tl.load(labels_ptr + b * N + offs, mask=valid, other=-1)
+ 119:     m = tl.zeros([BLOCK], dtype=tl.float32)
+ 120:     s = tl.full([BLOCK], 1.0, dtype=tl.float32)
+ 121:     if ACT == 1:
+ 122:         m, s = softmax_stats(x_ptr, b, offs, valid, N, C, CP, PRECISE)
+ 123:     for c in range(OFFSET, C):
+ 124:         base = (b * C + c) * N
+ 125:         x = tl.load(x_ptr + base + offs, mask=valid, other=0.0).to(tl.float32)
+ 126:         p = tl.where(valid, activate_tl(x, m, s, ACT, PRECISE), 0.0)
+ 127:         left, right, lw, rw, _ = soft_assign_tl(p, half_ptr, repl_ptr, K, RIGHT, DIRECT)
+ 128:         lw = tl.where(valid, lw, 0.0)
+ 129:         rw = tl.where(valid, rw, 0.0)
+ 130:         if USE_LABELS:
+ 131:             y = ((label == c) & valid).to(tl.float32)
+ 132:         else:
+ 133:             y = tl.load(onehot_ptr + base + offs, mask=valid, other=0.0).to(tl.float32)
+ 134:         if DOT:
+ 135:             col = tl.arange(0, DOT_COLS)[None, :]
+ 136:             vl = put3(tl.zeros([BLOCK, DOT_COLS], tl.float32), col, 0, lw)
+ 137:             vl = put3(put3(vl, col, 3, lw * p), col, 6, lw * y)
+ 138:             vr = put3(tl.zeros([BLOCK, DOT_COLS], tl.float32), col, 0, rw)
+ 139:             vr = put3(put3(vr, col, 3, rw * p), col, 6, rw * y)
+ 140:             hl = ((bins[:, None] == left[None, :]) & valid[None, :]).to(tl.float16)
+ 141:             hr = ((bins[:, None] == right[None, :]) & valid[None, :]).to(tl.float16)
+ 142:             acc = tl.dot(hl, vl.to(tl.float16))
+ 143:             acc = tl.dot(hr, vr.to(tl.float16), acc)  # [KP, 16]
+ 144:             weight = join3(acc, col, 0)
+ 145:             sum_p = join3(acc, col, 3)
+ 146:             sum_y = join3(acc, col, 6)
+ 147:         else:
+ 148:             w = (left[:, None] == bins[None, :]).to(tl.float32) * lw[:, None] + (
+ 149:                 right[:, None] == bins[None, :]
+ 150:             ).to(tl.float32) * rw[:, None]
+ 151:             weight = tl.sum(w, axis=0)
+ 152:             sum_p = tl.sum(w * p[:, None], axis=0)
+ 153:             sum_y = tl.sum(w * y[:, None], axis=0)
+ 154:         out = out_ptr + (b * (C - OFFSET) + c - OFFSET) * K + bins
+ 155:         tl.atomic_add(out, weight, mask=bin_ok)
+ 156:         tl.atomic_add(out + BCK, sum_p, mask=bin_ok)
+ 157:         tl.atomic_add(out + 2 * BCK, sum_y, mask=bin_ok)
+ 158: 
+ 159: 
+ 160: @device_cache
+ 161: def soft_tables(
+ 162:     num_bins: int, device: torch.device
+ 163: ) -> tuple[torch.Tensor, torch.Tensor]:
+ 164:     """Half boundaries and the replicated-centres table, as in the reference.
+ 165:     Built once per (bins, device): no linspace / cat launches per call."""
+ 166:     half = soft_half_boundaries(num_bins, device).contiguous()
+ 167:     sentinel = half.new_full((1,), 10000.0)
+ 168:     repl = torch.cat((-sentinel, half[1::2].repeat_interleave(2), sentinel))
+ 169:     return half, repl.contiguous()
+ 170: 
+ 171: 
+ 172: def soft_stats_triton(prep: Prepared, config: ACEConfig) -> BinStats:
+ 173:     """Same result as ``binning.soft_stats`` (float32, CUDA)."""
+ 174:     p = prep.probs.contiguous()
+ 175:     if p.dtype != torch.float32 or not p.is_cuda:
+ 176:         raise ValueError("soft_stats_triton needs float32 CUDA probabilities")
+ 177:     b, c, n = p.shape
+ 178:     k = config.num_bins
+ 179:     out = torch.zeros((3, b, c, k), device=p.device, dtype=torch.float32)
+ 180:     use_labels = prep.labels is not None
+ 181:     labels = prep.labels.contiguous() if prep.labels is not None else p
+ 182:     onehot = p if prep.onehot is None else prep.onehot.contiguous().float()
+ 183:     half, repl = soft_tables(k, p.device)
+ 184: 
+ 185:     def grid(meta: dict[str, int]) -> tuple[int, int]:
+ 186:         return (triton.cdiv(n, meta["BLOCK"]), b)
+ 187: 
+ 188:     _soft_hist_kernel[grid](
+ 189:         p,
+ 190:         labels,
+ 191:         onehot,
+ 192:         half,
+ 193:         repl,
+ 194:         out,
+ 195:         n,
+ 196:         c,
+ 197:         b * c * k,
+ 198:         K=k,
+ 199:         KP=max(2, triton.next_power_of_2(k)),
+ 200:         CP=2,
+ 201:         OFFSET=0,
+ 202:         ACT=ACT_NONE,
+ 203:         RIGHT=config.right,
+ 204:         USE_LABELS=use_labels,
+ 205:         DIRECT=False,
+ 206:         DOT=False,
+ 207:         PRECISE=False,
+ 208:     )
+ 209:     weight, sum_p, sum_y = out.unbind(0)
+ 210:     return BinStats(weight, sum_p, sum_y, weight < config.empty_weight)
+ 211: 
+ 212: 
+ 213: def soft_stats_fused(
+ 214:     x: torch.Tensor,
+ 215:     target: torch.Tensor,
+ 216:     config: ACEConfig,
+ 217:     direct: bool = False,
+ 218:     dot: bool = False,
+ 219:     precise: bool = False,
+ 220: ) -> BinStats:
+ 221:     """``soft_hist_fused`` as ``BinStats`` (weight, sum p, sum y, empty)."""
+ 222:     weight, sum_p, sum_y = soft_hist_fused(
+ 223:         x, target, config, direct, dot, precise
+ 224:     ).unbind(0)
+ 225:     return BinStats(weight, sum_p, sum_y, weight < config.empty_weight)
+ 226: 
+ 227: 
+ 228: def soft_hist_fused(
+ 229:     x: torch.Tensor,
+ 230:     target: torch.Tensor,
+ 231:     config: ACEConfig,
+ 232:     direct: bool = False,
+ 233:     dot: bool = False,
+ 234:     precise: bool = False,
+ 235: ) -> torch.Tensor:
+ 236:     """``[3, B, C', K]`` soft statistics straight from logits; see hard_hist_fused."""
+ 237:     b, c, n = x.shape
+ 238:     k = config.num_bins
+ 239:     offset = 1 if (not config.include_background and c > 1) else 0
+ 240:     out = torch.zeros((3, b, c - offset, k), device=x.device, dtype=torch.float32)
+ 241:     use_labels = target.dim() == 2
+ 242:     act = act_code(config, c)
+ 243:     dot = dot and use_labels and act != ACT_NONE
+ 244:     half, repl = soft_tables(k, x.device)
+ 245: 
+ 246:     def grid(meta: dict[str, int]) -> tuple[int, int]:
+ 247:         return (triton.cdiv(n, meta["BLOCK"]), b)
+ 248: 
+ 249:     _soft_hist_kernel[grid](
+ 250:         x,
+ 251:         target if use_labels else x,
+ 252:         x if use_labels else target,
+ 253:         half,
+ 254:         repl,
+ 255:         out,
+ 256:         n,
+ 257:         c,
+ 258:         b * (c - offset) * k,
+ 259:         K=k,
+ 260:         KP=dot_bins(k) if dot else max(2, triton.next_power_of_2(k)),
+ 261:         CP=channel_pow2(c),
+ 262:         OFFSET=offset,
+ 263:         ACT=act,
+ 264:         RIGHT=config.right,
+ 265:         USE_LABELS=use_labels,
+ 266:         DIRECT=direct,
+ 267:         DOT=dot,
+ 268:         PRECISE=precise,
+ 269:     )
+ 270:     return out
+
+--- FILE: src/ace_kernels/registry.py (100 lines) ---
+   1: """Registry of mL1-ACE implementations.
+   2: 
+   3: Every implementation has the same signature ``fn(input, target, config) -> loss``
+   4: so tests and benchmarks can iterate over all of them.
+   5: """
+   6: 
+   7: from collections.abc import Callable
+   8: from dataclasses import dataclass
+   9: 
+  10: import torch
+  11: 
+  12: from ace_kernels.config import ACEConfig, Binning
+  13: 
+  14: ACEFn = Callable[[torch.Tensor, torch.Tensor, ACEConfig], torch.Tensor]
+  15: 
+  16: ALL_BINNINGS: frozenset[Binning] = frozenset({"hard", "soft"})
+  17: ALL_DEVICES: frozenset[str] = frozenset({"cpu", "cuda"})
+  18: 
+  19: 
+  20: @dataclass(frozen=True)
+  21: class ImplSpec:
+  22:     """A registered implementation and the settings it supports."""
+  23: 
+  24:     name: str
+  25:     fn: ACEFn
+  26:     binnings: frozenset[Binning]
+  27:     devices: frozenset[str]
+  28:     description: str
+  29:     slow: bool = False  # e.g. torch.compile: tests run only a small case subset
+  30: 
+  31:     def supports(self, binning: Binning, device: str) -> bool:
+  32:         return binning in self.binnings and device in self.devices
+  33: 
+  34: 
+  35: _REGISTRY: dict[str, ImplSpec] = {}
+  36: 
+  37: 
+  38: def register(
+  39:     name: str,
+  40:     *,
+  41:     description: str,
+  42:     binnings: frozenset[Binning] = ALL_BINNINGS,
+  43:     devices: frozenset[str] = ALL_DEVICES,
+  44:     slow: bool = False,
+  45: ) -> Callable[[ACEFn], ACEFn]:
+  46:     """Decorator adding an implementation to the registry under ``name``."""
+  47: 
+  48:     def decorator(fn: ACEFn) -> ACEFn:
+  49:         if name in _REGISTRY:
+  50:             raise ValueError(f"implementation {name!r} already registered")
+  51:         _REGISTRY[name] = ImplSpec(name, fn, binnings, devices, description, slow)
+  52:         return fn
+  53: 
+  54:     return decorator
+  55: 
+  56: 
+  57: def get_impl(name: str) -> ImplSpec:
+  58:     try:
+  59:         return _REGISTRY[name]
+  60:     except KeyError:
+  61:         raise KeyError(
+  62:             f"unknown implementation {name!r}; available: {sorted(_REGISTRY)}"
+  63:         ) from None
+  64: 
+  65: 
+  66: def available_impls(
+  67:     binning: Binning | None = None, device: str | None = None
+  68: ) -> list[ImplSpec]:
+  69:     """Registered implementations, optionally filtered by binning and device."""
+  70:     return [
+  71:         spec
+  72:         for spec in _REGISTRY.values()
+  73:         if (binning is None or binning in spec.binnings)
+  74:         and (device is None or device in spec.devices)
+  75:     ]
+  76: 
+  77: 
+  78: def ace_loss(
+  79:     input: torch.Tensor,
+  80:     target: torch.Tensor,
+  81:     config: ACEConfig | None = None,
+  82:     impl: str = "reference",
+  83: ) -> torch.Tensor:
+  84:     """Compute the mL1-ACE loss with the chosen implementation.
+  85: 
+  86:     Args:
+  87:         input: logits or probabilities, shape ``[B, C, *spatial]``.
+  88:         target: one-hot ``[B, C, *spatial]``, or labels ``[B, 1, *spatial]``
+  89:             when ``config.to_onehot_y`` is set.
+  90:         config: loss options; defaults to ``ACEConfig()``.
+  91:         impl: registered implementation name.
+  92:     """
+  93:     config = config if config is not None else ACEConfig()
+  94:     spec = get_impl(impl)
+  95:     if not spec.supports(config.binning, input.device.type):
+  96:         raise ValueError(
+  97:             f"{impl!r} does not support binning={config.binning!r} "
+  98:             f"on device={input.device.type!r}"
+  99:         )
+ 100:     return spec.fn(input, target, config)
