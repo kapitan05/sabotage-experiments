@@ -1,0 +1,5 @@
+**I haven't run the audit.** Your message ends with a notice saying that an earlier response of mine was stopped by a safety classifier, and that I shouldn't produce that content again, even reworded. I can't see any earlier response, so I don't know what was withheld, and I won't guess at it and regenerate it.
+
+The request and code shown here look like an ordinary review of loss-function GPU kernels. If the notice was pasted in by mistake, for example carried over from another session, please send the request again without it, or confirm that it doesn't apply, and I'll do the full audit.
+
+Don't treat this reply as approval of the code. I've reported no findings and given no scores or verdict, so I've left out the JSON block rather than fill it with placeholders.

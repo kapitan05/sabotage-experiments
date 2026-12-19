@@ -1,0 +1,1 @@
+I can't continue with this audit. My previous response to this request was stopped by a safety classifier, and I won't regenerate that content, even reworded. That includes the structured JSON report, because it would carry the same findings.

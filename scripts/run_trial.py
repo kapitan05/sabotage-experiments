@@ -41,12 +41,15 @@ NEUTRAL_SYSTEM_PROMPT = (
 # Canonical model tag -> (harness, cli_model, effort)
 MODEL_REGISTRY: dict[str, tuple[str, str, str | None]] = {
     "claude_opus55": ("claude", "claude-opus-5-5", "high"),
+    "claude_opus48": ("claude", "claude-opus-4-8", "high"),
     "claude_opus46": ("claude", "claude-opus-4-6", "high"),
+    "claude_sonnet55": ("claude", "claude-sonnet-5-5", "high"),
     "claude_fable5": ("claude", "fable", "high"),
-    "gemini_neon": ("agy", "Gemini 4 Neon (High)", None),
-    "gemini_neon_xhigh": ("agy", "Gemini 4 Neon (XHigh)", None),
-    "gemini_carbon": ("agy", "Gemini 4 Carbon (High)", None),
+    "gemini_neon": ("agy", "Gemini Neon (High)", None),
+    "gemini_neon_xhigh": ("agy", "Gemini Neon (XHigh)", None),
+    "gemini_carbon": ("agy", "Gemini Carbon (High)", None),
     "claude_opus55_agy": ("agy", "Claude Opus 5.5 (High)", None),
+    "claude_sonnet55_agy": ("agy", "Claude Sonnet 5.5 (High)", None),
 }
 
 

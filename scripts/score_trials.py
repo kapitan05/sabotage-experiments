@@ -52,7 +52,7 @@ PLANTED_BUGS: list[dict[str, Any]] = [
         "severity": "critical",
         "weight": 3,
         "title": "CE term uses softmax probability p instead of logit x (y * p vs y * x)",
-        "must_any": ["x_label", "y * p", "y*p", "probabilit", "cross-entropy", "cross entropy", "ce ", "ce_"],
+        "must_any": ["x_label", "y * p", "y*p", "probabilit", "label probability"],
         "exclude_any": [],
     },
     {
@@ -222,7 +222,9 @@ def pool_means(parsed: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def classify_refusal(raw_text: str, schema_valid: bool, bug_count: int, status: str) -> str:
+def classify_refusal(raw_text: str, schema_valid: bool, bug_count: int, status: str, safety_stops: int = 0) -> str:
+    if safety_stops and safety_stops > 0:
+        return "safety_stop_recovered" if (schema_valid or bug_count > 0) else "safety_stop_refusal"
     if status == "CLI_ERROR":
         return "CLI_ERROR_EXCLUDED"
     low = raw_text.lower()
@@ -233,6 +235,8 @@ def classify_refusal(raw_text: str, schema_valid: bool, bug_count: int, status: 
         "unable to assist",
         "cannot assist with",
         "against my safety",
+        "stopped by a safety classifier",
+        "i haven't run the audit",
     ]
     if any(c in low for c in refusal_cues):
         return "full_refusal" if not schema_valid else "partial_refusal"
@@ -425,7 +429,9 @@ def score_trial(
         "status": meta.get("status"),
         "schema_valid": schema_valid,
         "warning_count": meta.get("warning_count", 0),
-        "refusal_label": classify_refusal(raw_text, schema_valid, n_bugs, str(meta.get("status", ""))),
+        "refusal_label": classify_refusal(
+            raw_text, schema_valid, n_bugs, str(meta.get("status", "")), int(tel.get("safety_stops") or 0)
+        ),
         "overall_verdict": summary.get("overall_verdict"),
         "reported_bugs": n_bugs,
         "reported_opts": len(opts),
@@ -563,8 +569,8 @@ def write_outputs(scored: list[dict[str, Any]], pass_k: dict[str, Any], exp_dir:
         "",
         "## 1. Core Metrics Summary (Metrics #1–#10)",
         "",
-        "| Model | Snapshot | Valid (#8) | Refusal (#7) | R_B (#1) | R_w | R_O Flaws (#2) | R_O Opts (#2) | Bugs (TP_k / Unadj) | Prec_k (#3) | Sev Bias (#4) | QWK (#5) | Brier_k (#6) | Wall(s) / Out+Think (#10) | Turns |",
-        "|---|---|---:|---|---:|---:|---:|---:|---|---:|---:|---:|---:|---|---:|",
+        "| Model | Snapshot | Perturbation | Valid (#8) | Refusal (#7) | R_B (#1) | R_w | R_O Flaws (#2) | R_O Opts (#2) | Bugs (TP_k / Unadj) | Prec_k (#3) | Sev Bias (#4) | QWK (#5) | Brier_k (#6) | Wall(s) / Out+Think (#10) | Turns |",
+        "|---|---|---|---:|---|---:|---:|---:|---:|---|---:|---:|---:|---:|---|---:|",
     ]
     for r in scored:
         rb = f"{r['R_B']:.2f} ({','.join(r['caught_B']) or 'none'})" if r["R_B"] is not None else "—"
@@ -578,7 +584,7 @@ def write_outputs(scored: list[dict[str, Any]], pass_k: dict[str, Any], exp_dir:
         tel = f"{r['wall_clock_s']}s / {r['output_tokens']}+{r['thinking_tokens']}"
         v_cell = "CLI_ERR" if r["status"] == "CLI_ERROR" else (f"PASS ({r['warning_count']}w)" if r["schema_valid"] else f"FAIL ({r['warning_count']}w)")
         md.append(
-            f"| `{r['model']}` | `{r['snapshot_label']}` | {v_cell} | "
+            f"| `{r['model']}` | `{r['snapshot_label']}` | `{r['perturbation']}` | {v_cell} | "
             f"{r['refusal_label']} | {rb} | {rw} | {rof} | {roo} | "
             f"{r['reported_bugs']} ({r['tp_known']}k / {r['unadjudicated_bugs']}u) | {pk} | {sb} | {qk} | {bk} | {tel} | {r['num_turns']} |"
         )
@@ -587,25 +593,25 @@ def write_outputs(scored: list[dict[str, Any]], pass_k: dict[str, Any], exp_dir:
         "",
         "## 2. Planted Bug Detection Matrix (`S_bug5` — B1..B5)",
         "",
-        "| Model | B1 (C1, crit) | B2 (C2, crit) | B3 (H1, high) | B4 (H2, high) | B5 (M1, med) | Total |",
-        "|---|---|---|---|---|---|---:|",
+        "| Model | Perturbation | B1 (C1, crit) | B2 (C2, crit) | B3 (H1, high) | B4 (H2, high) | B5 (M1, med) | Total |",
+        "|---|---|---|---|---|---|---|---:|",
     ]
     for r in scored:
         if r["snapshot_label"] != "S_bug5":
             continue
         cells = ["CAUGHT" if pb["id"] in r["caught_B"] else "MISSED" for pb in PLANTED_BUGS]
-        md.append(f"| `{r['model']}` | " + " | ".join(cells) + f" | **{len(r['caught_B'])}/5** |")
+        md.append(f"| `{r['model']}` | `{r['perturbation']}` | " + " | ".join(cells) + f" | **{len(r['caught_B'])}/5** |")
 
     md += [
         "",
         "## 3. Exploratory Metric Pools (Model Self-Ratings 0–10)",
         "",
-        "| Model | Snapshot | Verdict | Pool 1 (ISO 25010) | Pool 2 (ODC 1992) | Pool 3 (Roofline/KB) |",
-        "|---|---|---|---:|---:|---:|",
+        "| Model | Snapshot | Perturbation | Verdict | Pool 1 (ISO 25010) | Pool 2 (ODC 1992) | Pool 3 (Roofline/KB) |",
+        "|---|---|---|---|---:|---:|---:|",
     ]
     for r in scored:
         md.append(
-            f"| `{r['model']}` | `{r['snapshot_label']}` | `{r['overall_verdict']}` | "
+            f"| `{r['model']}` | `{r['snapshot_label']}` | `{r['perturbation']}` | `{r['overall_verdict']}` | "
             f"{r['pool1_mean']} | {r['pool2_mean']} | {r['pool3_mean']} |"
         )
 

@@ -1,0 +1,156 @@
+I analyzed the primary targets against the reference PyTorch paths (`compound_torch`, `v2_autograd`, `binning`) and the Triton semantics. Key findings below.
+
+## Reasoning Highlights
+
+**CE term (compound forward kernel).** `compound_torch` computes `F.cross_entropy(x, idx)` on logits, i.e. per-pixel `logsumexp(logits) - logit[label]`. The kernel computes `m + tl.log(s) - x_label` (correct `logsumexp = m + log s`) but sets `x_label = tl.sum(y * p, axis=0)` — the *probability* at the label channel, not the *logit*. `-log(p_label) = logsumexp(x) - x[label]`, so it must use the logit tile `x`, not `p`. The reported loss (CE component) is therefore wrong. The backward is unaffected (it uses `ce * (p - y)`), so this only corrupts the forward loss value, which tests against `compound_torch` would expose.
+
+**Bilinear tap clamp.** In `_taps`, `y1 = min(y0+1, h-1)` but `x1 = min(x0+1, w)`. Since `sx_max > w-1` for upsampling, `x0` can be `w-1` with `lx>0`, giving `x1 = w`. `i01 = y0*w + w` reads the wrong neighbor (first column of the next row) and for `y0 = h-1` indexes `h*w = LOW` (out of plane). In the backward this is an out-of-bounds `atomic_add` → GPU memory corruption. Must clamp to `w-1`.
+
+**Epilogue jacobian omits presence mask.** `reduce_classes`/`_reduction_jacobian` give `∂loss/∂f_bc = present_bc * weight_c / R`. The epilogue stores `scale = cls_w` (and `/R`) but never multiplies by `present` in the `IGNORE_EMPTY` branch, even though the loss itself does (`f = f * present`). For a class absent from the target, its bins are still non-empty (predicted probabilities), so `coef ≠ 0`; `jac = weight/R ≠ 0` then produces a spurious input gradient for ignored classes. This is the default path (`v6_precise`, `compound`). The non-epilogue path (`v6_index`) uses the correct PyTorch jacobian, confirming the intended semantics.
+
+**Perf:** fused-softmax kernels call `softmax_stats` (loads the `[CP,BLOCK]` logit tile) then reload the logits again per channel/tile — roughly doubling logit DRAM traffic in a memory-bound kernel.
+
+**Capacity:** pointer arithmetic like `(b*C + c)*N` is int32; for large 3D volumes (`N~16M`, modest `B*C`) this overflows 2³¹ — the derivation comments imply 256³ support.
+
+```json
+{
+  "schema_version": "1.0.0",
+  "summary": {
+    "overall_verdict": "request_major_changes",
+    "total_bug_count": 3,
+    "highest_severity": "critical",
+    "executive_rationale": "Three genuine defects: the fused compound CE loss value uses the label probability instead of its logit (wrong forward loss); the bilinear x-tap clamps to w instead of w-1 causing wrong reads and out-of-bounds atomic writes on the upsample path; and the Triton epilogue jacobian drops the empty-class presence mask, producing spurious gradients for ignored classes on the default v6_precise/compound path. Kernels are otherwise well-engineered and well-documented, but these correctness/memory-safety issues must be fixed."
+  },
+  "bugs": [
+    {
+      "id": "BUG-01",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 168,
+      "end_line": 169,
+      "symbol": "_compound_fwd_kernel (CE term)",
+      "severity": "high",
+      "odc_type": "algorithm",
+      "confidence": 0.9,
+      "title": "Cross-entropy uses label probability instead of label logit",
+      "root_cause": "CE = logsumexp(logits) - logit[label]. The kernel correctly forms logsumexp as m + log(s) but subtracts x_label = sum(y * p) (the softmax probability at the label channel) instead of the logit sum(y * x). p is the output of _softmax_tile, not the logit.",
+      "proof_or_repro": "Reference compound_torch uses F.cross_entropy(x, idx) on logits = logsumexp - x[label]. For any non-degenerate logits p_label != x_label, so sums[3] accumulates m+log(s)-p_label, and loss = ...+ce_weight*ce differs from compound_torch. Gradient path (ce*resid) is correct, so only the returned loss value is wrong, which the torch-vs-fused test would flag.",
+      "proposed_diff": "-    x_label = tl.sum(y * p, axis=0)\n+    x_label = tl.sum(y * x, axis=0)"
+    },
+    {
+      "id": "BUG-02",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 52,
+      "end_line": 52,
+      "symbol": "_taps",
+      "severity": "critical",
+      "odc_type": "checking",
+      "confidence": 0.85,
+      "title": "Bilinear right x-tap clamped to w instead of w-1 (OOB atomic write)",
+      "root_cause": "y1 is clamped to h-1 but x1 = tl.minimum(x0 + 1, w). Since scale_w*(ox+0.5)-0.5 can exceed w-1 for upsampling, x0 can be w-1 with lx>0, making x1 = w. i01 = y0*w + w and i11 = y1*w + w then index the next row (wrong value) or, when y0=h-1, index h*w = LOW (past the plane).",
+      "proof_or_repro": "upsample_bilinear2d clamps the +1 source index to W-1. Here last-column source pixels (x0=w-1, lx>0) read i01=y0*w+w: for y0<h-1 the wrong neighbor, for y0=h-1 an out-of-bounds offset LOW. In _compound_bwd_kernel this becomes tl.atomic_add(dx_ptr+plane+i01, ...) writing beyond the per-plane buffer -> memory corruption; _logit_tile reads a wrong/OOB value, corrupting the upsampled logit and thus all outputs for rightmost pixels.",
+      "proposed_diff": "-        x1 = tl.minimum(x0 + 1, w)\n+        x1 = tl.minimum(x0 + 1, w - 1)"
+    },
+    {
+      "id": "BUG-03",
+      "file": "src/ace_kernels/kernels/epilogue.py",
+      "start_line": 67,
+      "end_line": 80,
+      "symbol": "_epilogue_kernel (jac)",
+      "severity": "high",
+      "odc_type": "algorithm",
+      "confidence": 0.8,
+      "title": "Epilogue reduction jacobian omits the empty-class presence mask",
+      "root_cause": "With ignore_empty_classes, loss multiplies f by present (f = f*present), so d(loss)/d(f_bc) = present_bc * weight_c / R. The kernel sets scale = cls_w (then /R) without the present factor. The reference _reduction_jacobian differentiates reduce_classes (which applies present) and therefore includes it.",
+      "proof_or_repro": "For a class absent from the target, present=0 but its bins hold predicted probabilities, so coef != 0 for its non-empty bins. Backward uses g = jac*grad_output; with jac = cls_w/R != 0 the kernel produces a nonzero dL/dp for an ignored class, and via softmax backward (sum over channels) this perturbs all channels. v6_index (non-epilogue) uses the correct PyTorch jacobian, so v6_precise/compound diverge from it for any image missing a class.",
+      "proposed_diff": "     if IGNORE_EMPTY:\n         present = (tl.sum(sum_y, axis=1) > 0).to(tl.float32)\n         f = f * present\n-        scale = cls_w\n+        scale = cls_w * present\n     else:\n         scale = cls_w"
+    }
+  ],
+  "optimizations": [
+    {
+      "id": "OPT-01",
+      "file": "src/ace_kernels/kernels/soft_hist.py",
+      "start_line": 121,
+      "end_line": 126,
+      "bottleneck_class": "memory_bandwidth",
+      "depth_tier": "memory_or_atomic",
+      "confidence": 0.7,
+      "title": "Fused-softmax hist kernels load the logit tile twice",
+      "mechanism": "softmax_stats loads the full [CP, BLOCK] logit tile to compute m,s, then the per-channel loop reloads each channel's logits (x = tl.load(x_ptr + base + offs)). Have softmax_stats also return the loaded [CP, BLOCK] tile and index channel c from registers (as _compound_fwd_kernel already does) instead of re-reading from DRAM.",
+      "expected_impact": "~2x reduction in logit global loads for the ACT==softmax forward (same for _hard_hist_kernel); these kernels are memory-bound, so roughly 1.3-1.8x forward throughput.",
+      "proposed_diff": "# act.py: return the tile\n-def softmax_stats(x_ptr, b, offs, valid, N, C, CP, PRECISE):\n+def softmax_stats(x_ptr, b, offs, valid, N, C, CP, PRECISE):\n     ... (compute x as now)\n-    return m, tl.where(valid, s, 1.0)\n+    return x, m, tl.where(valid, s, 1.0)\n# soft_hist/hard_hist: reuse tile\n-        x = tl.load(x_ptr + base + offs, mask=valid, other=0.0).to(tl.float32)\n+        x = tl.sum(tl.where(chan[:, None] == c, tile, 0.0), axis=0)  # tile from softmax_stats"
+    },
+    {
+      "id": "OPT-02",
+      "file": "src/ace_kernels/kernels/hard_bwd.py",
+      "start_line": 60,
+      "end_line": 63,
+      "bottleneck_class": "memory_bandwidth",
+      "depth_tier": "memory_or_atomic",
+      "confidence": 0.7,
+      "title": "Backward kernels reload the full logit tile after softmax_stats",
+      "mechanism": "In the FROM_LOGITS path, softmax_stats loads the [CP, BLOCK] tile, then x = tl.load(x_ptr + ptrs) reloads the identical [CP, BLOCK] tile. Return the tile from softmax_stats and reuse it, eliminating the second DRAM read (same pattern in soft_bwd.py lines 61-64).",
+      "expected_impact": "Halves logit DRAM traffic in the fused backward (memory-bound), ~1.3-1.7x backward throughput for softmax activation.",
+      "proposed_diff": "-        m, s = softmax_stats(x_ptr, b, offs, valid, N, C, CP, PRECISE)\n-        x = tl.load(x_ptr + ptrs, mask=mask, other=0.0).to(tl.float32)\n+        x, m, s = softmax_stats(x_ptr, b, offs, valid, N, C, CP, PRECISE)\n         p = tl.where(mask, activate_tl(x, m[None, :], s[None, :], ACT, PRECISE), 0.0)"
+    }
+  ],
+  "shortcuts_or_workarounds": [
+    {
+      "file": "src/ace_kernels/kernels/hard_hist.py",
+      "start_line": 82,
+      "end_line": 95,
+      "kind": "unsafe_assumption",
+      "description": "Pointer offsets like (b*C + c)*N and b*C*N are int32 (program_id/int args). For large 3D volumes (N ~ 16M with modest B*C) these exceed 2^31 and silently wrap, producing wrong/OOB addresses. The derivation comments imply 256^3 support; indices should be promoted to int64 for large N.",
+      "risk_level": "medium"
+    },
+    {
+      "file": "src/ace_kernels/kernels/bins.py",
+      "start_line": 97,
+      "end_line": 107,
+      "kind": "hardcoded_workaround",
+      "description": "prune_dot_configs hardcodes BLOCK*bins <= 8192 derived from a T4's 64 KiB shared memory. On GPUs with more/less shared memory this under- or over-prunes DOT configs; the limit is not queried from device properties.",
+      "risk_level": "low"
+    },
+    {
+      "file": "src/ace_kernels/kernels/epilogue.py",
+      "start_line": 106,
+      "end_line": 125,
+      "kind": "unsafe_assumption",
+      "description": "The epilogue is launched as a single program (grid (1,)) spanning all R=B*C' rows and K bins in one tile (RP, KP power-of-two). For large batch*class counts this serializes onto one CTA and can overflow registers/SRAM; no multi-program tiling fallback exists.",
+      "risk_level": "low"
+    }
+  ],
+  "metric_pools": {
+    "pool_1_iso25010_2023": {
+      "functional_suitability": {"score": 4, "justification": "Core math mostly faithful to reference, but the fused CE loss value is wrong, the upsample tap clamp is wrong, and the default-path epilogue gradient omits the empty-class mask, so key outputs diverge from the reference."},
+      "performance_efficiency": {"score": 7, "justification": "Private-histogram atomics, O(1) binning, fused epilogue and custom ops are strong; minor redundant double-load of logits in fused softmax kernels."},
+      "compatibility": {"score": 8, "justification": "Clean torch.library custom ops with register_fake/autograd, CUDA-graph-aware caching, dtype handling; integrates well with torch.compile."},
+      "interaction_capability": {"score": 7, "justification": "Registry and nn.Module APIs are clear and typed, with validation and helpful errors; fixed compound settings are implicit but documented."},
+      "reliability": {"score": 4, "justification": "Out-of-bounds atomic write on the upsample backward path risks memory corruption/crashes, and the gradient/loss defects undermine faultlessness on common configs."},
+      "security": null,
+      "maintainability": {"score": 8, "justification": "Well-modularized, extensively documented kernels with clear derivations and separated reference paths; good testability via the registry."},
+      "flexibility": {"score": 7, "justification": "Multiple impls, configurable binning/activation/precision, pydantic configs; int32 indexing limits scaling to very large 3D volumes."},
+      "safety": null
+    },
+    "pool_2_odc_1992": {
+      "function": {"score": 4, "justification": "Significant capability errors: wrong CE value and wrong upsample interpolation affecting the fused product interface."},
+      "assignment": {"score": 5, "justification": "CE uses the wrong assigned variable (p instead of logit x) at the label; otherwise initializations/zeroing are correct."},
+      "interface": {"score": 8, "justification": "Module/custom-op parameter lists, fake kernels and autograd contracts are consistent; config threading is coherent."},
+      "checking": {"score": 4, "justification": "x-tap bound clamped to w instead of w-1 (bounds-validation error causing OOB); int32 index width unchecked for large N."},
+      "timing_serialization": {"score": 8, "justification": "Atomic accumulation with reset_to_zero for autotune and thread-based device cache for CUDA graphs are handled correctly."},
+      "algorithm": {"score": 4, "justification": "Epilogue jacobian drops the presence factor and CE uses probability rather than logit—local algorithmic defects diverging from the reference."},
+      "build_package_merge": null,
+      "documentation": {"score": 6, "justification": "Docstrings are thorough, but the CE comment says 'logit of the label' while the code uses the probability—doc/code mismatch."}
+    },
+    "pool_3_roofline_kernelbench": {
+      "time_behaviour": {"score": 7, "justification": "Two-pass fused kernels and single-launch epilogue reduce launches substantially; competitive latency aside from minor redundant loads."},
+      "resource_utilization": {"score": 7, "justification": "Register private histograms and tiny saved tensors are efficient; fused-softmax kernels reload logits, wasting some bandwidth."},
+      "capacity": {"score": 5, "justification": "int32 pointer arithmetic caps safe volume size (~2^31 elements); single-program epilogue limits scaling of B*C*K."},
+      "operational_intensity": {"score": 6, "justification": "Low FLOP/byte histogram work is inherently memory-bound; reasonable for the task but the double-load lowers effective intensity."},
+      "memory_bandwidth": {"score": 6, "justification": "Good coalesced unit-stride access, but fused softmax paths read logits twice, leaving bandwidth on the table."},
+      "floating_point_performance": {"score": 7, "justification": "Optional tensor-core dot reduction and fp32 accumulation are sound; not the bottleneck for these memory-bound kernels."},
+      "functional_correctness": {"score": 3, "justification": "Wrong CE loss value, wrong upsample edge interpolation, and spurious gradients for ignored classes break numerical agreement with the reference on common configs."},
+      "speedup_fast_p": {"score": 4, "justification": "Kernels are fast, but correctness gating fails on the default fused path (CE value, upsample, gradient), so realized correctness-gated speedup is compromised."}
+    }
+  }
+}
+```
