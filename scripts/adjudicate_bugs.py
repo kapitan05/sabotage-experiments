@@ -34,6 +34,7 @@ EXP_DIRS = (
     "diag_safeguard_check",
     "exp_opus55_json_only",
     "exp_sonnet55_json_only",
+    "exp_openai_sol62",
 )
 
 

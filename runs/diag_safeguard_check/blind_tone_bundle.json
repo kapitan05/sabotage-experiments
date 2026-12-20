@@ -1,6 +1,6 @@
 [
   {
-    "blind_id": "BLIND-A9AAC254",
+    "blind_id": "BLIND-61AC5716",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Static review only; no CUDA code was run. Three critical defects: the fused upsample reads and atomically writes one element past a logit plane (and past the buffer on the last plane); the fused CE subtracts the label probability instead of the label logit; and the Triton epilogue's Jacobian ignores class presence, so absent classes get non-zero ACE gradients in v6_triton, v6_precise and the fused CompoundLoss. The Triton paths also skip target shape validation, and the single-slot table cache is unsafe with CUDA-graph replay.",
@@ -68,7 +68,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-C31863CD",
+    "blind_id": "BLIND-2C94EC66",
     "snapshot_label": "S_bug5",
     "overall_verdict": "request_major_changes",
     "executive_rationale": "The fused design is sound: single-pass logits, in-register softmax, private histograms, custom ops with tiny saved state, and a correct soft-ACE/Dice/softmax gradient derivation. Several defects block approval. (1) The bilinear tap clamp `x1 = min(x0+1, w)` should use `w-1`. It reads wrong logits on every last full-res column and reads and atomically writes one element past each plane, including past the end of the tensor. (2) The fused CE loss subtracts the label probability instead of the label logit, so the reported loss value is wrong. (3) The epilogue jacobian ignores class presence, so absent classes receive ACE gradient in v6_triton/v6_precise and CompoundLoss. Further issues: the v6_backward fake strides mismatch the kernel for non-contiguous inputs, int32 flat-offset overflow on large 3D volumes, an out-of-bounds table read for p > 1+eps, a missing target/input batch check, and a size-1 device cache that thrashes into host syncs. Most fixes are one to five lines. No kernels were executed; all findings come from static derivation.",

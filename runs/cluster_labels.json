@@ -122,5 +122,25 @@
   "OTHER:src/ace_kernels/kernels/hard_bwd.py:0-9": {
     "verdict": "NITPICK",
     "reason": "Verified (hard_bwd.py:9-11): stale docstring claiming probabilities come from torch.softmax (FROM_LOGITS recomputes softmax in Triton); documentation-only, no runtime bug."
+  },
+  "OTHER:src/ace_kernels/common.py:10-19": {
+    "verdict": "TP",
+    "reason": "Verified (common.py:17-25): hard_edges & soft_half_boundaries omit dtype=torch.float32 in torch.linspace despite docstring promising float32, inheriting process default dtype."
+  },
+  "OTHER:src/ace_kernels/compound.py:110-119": {
+    "verdict": "TP",
+    "reason": "Verified (compound.py:117-141): compound_forward reshapes target using target.shape[0] without checking batch/device/spatial match against input logits and (height, width)."
+  },
+  "OTHER:src/ace_kernels/impls/v6_triton.py:210-219": {
+    "verdict": "TP",
+    "reason": "Verified (v6_triton.py:219-233 vs common.py): fused low-precision path computes softmax in fp32 registers whereas v2 reference activates in bf16/fp16 before promoting, shifting hard-bin edges."
+  },
+  "OTHER:src/ace_kernels/kernels/compound.py:300-309": {
+    "verdict": "TP",
+    "reason": "Verified (kernels/compound.py:299-330): Triton kernels launch without torch.cuda.device(x.device) guard; if active CUDA device != x.device on multi-GPU, Triton launches on wrong device."
+  },
+  "OTHER:src/ace_kernels/kernels/epilogue.py:90-99": {
+    "verdict": "TP",
+    "reason": "Verified (epilogue.py:97-125): single-CTA [RP, KP] epilogue exceeds Triton block size / spills registers for large B*C'*K (equivalent to O6)."
   }
 }

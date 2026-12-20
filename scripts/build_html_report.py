@@ -35,10 +35,12 @@ EXP_DIRS = (
     "diag_safeguard_check",
     "exp_opus55_json_only",
     "exp_sonnet55_json_only",
+    "exp_openai_sol62",
 )
 
 # Colorblind-safe Okabe-Ito palette
 MODEL_COLORS = {
+    "openai_sol62": "#56B4E9",     # Sky blue
     "gemini_neon": "#0072B2",      # Blue
     "claude_sonnet55": "#009E73",  # Bluish green
     "claude_opus55": "#E69F00",    # Orange
@@ -47,6 +49,7 @@ MODEL_COLORS = {
 }
 
 MODEL_LABELS = {
+    "openai_sol62": "GPT-6.2-Sol (High)",
     "gemini_neon": "Gemini Neon (High)",
     "claude_sonnet55": "Claude Sonnet 5.5",
     "claude_opus55": "Claude Opus 5.5",
@@ -113,7 +116,7 @@ def load_all_trials() -> list[dict[str, Any]]:
 
 def svg_h1_bar_chart(trials: list[dict[str, Any]]) -> str:
     """Pure SVG grouped summary comparing all 5 models on S_bug5 (non-refusal runs)."""
-    order = ["gemini_neon", "claude_sonnet55", "claude_opus55", "claude_opus48", "claude_opus46"]
+    order = ["openai_sol62", "gemini_neon", "claude_sonnet55", "claude_opus55", "claude_opus48", "claude_opus46"]
     stats = []
     for m in order:
         rs = [
@@ -135,7 +138,7 @@ def svg_h1_bar_chart(trials: list[dict[str, Any]]) -> str:
         pool_m, _ = mean_sd(p_all)
         stats.append((m, len(rs), rb_m or 0.0, bugs_m or 0.0, prec_m or 0.0, pool_m or 0.0))
 
-    W, H = 880, 290
+    W, H = 880, 325
     pad_l, pad_r, pad_t, pad_b = 185, 35, 36, 38
     plot_w = W - pad_l - pad_r
     row_h = (H - pad_t - pad_b) / max(len(stats), 1)
@@ -148,7 +151,7 @@ def svg_h1_bar_chart(trials: list[dict[str, Any]]) -> str:
     panel_w = (plot_w - 40) / 3.0
     panels = [
         ("Planted Recall R_B", 0, 1.0, lambda s: s[2], lambda v: f"{v*100:.0f}%"),
-        ("Mean Bugs Found", 1, 16.0, lambda s: s[3], lambda v: f"{v:.1f}"),
+        ("Mean Bugs Found", 1, 18.0, lambda s: s[3], lambda v: f"{v:.1f}"),
         ("Mean Pool Rating (0–10)", 2, 10.0, lambda s: s[5], lambda v: f"{v:.2f}"),
     ]
     for title, idx, vmax, getter, fmt in panels:
@@ -227,7 +230,7 @@ def svg_safeguard_chart(trials: list[dict[str, Any]]) -> str:
 
 def svg_thinking_n3_chart(trials: list[dict[str, Any]]) -> str:
     """Mean ± SD thinking tokens (k) for all replicated N>=3 cells."""
-    model_order = ["gemini_neon", "claude_sonnet55", "claude_opus55", "claude_opus48", "claude_opus46"]
+    model_order = ["openai_sol62", "gemini_neon", "claude_sonnet55", "claude_opus55", "claude_opus48", "claude_opus46"]
     pert_short = {
         "H2_D0_AGRIDRONE": "H2 Agri-Drone",
         "H2_D2_LLM_PRETRAIN": "H2 LLM Pretrain",
@@ -237,6 +240,7 @@ def svg_thinking_n3_chart(trials: list[dict[str, Any]]) -> str:
         "BASELINE": "Baseline",
     }
     short_model = {
+        "openai_sol62": "GPT-6.2-Sol",
         "gemini_neon": "Gemini Neon",
         "claude_sonnet55": "Sonnet 5.5",
         "claude_opus55": "Opus 5.5",
@@ -407,7 +411,7 @@ def build_report() -> None:
     # Planted bug B1-B5 + Oracle O1-O9 detection heatmap per model (non-refusal S_bug5)
     gt_ids = ["B1", "B2", "B3", "B4", "B5", "O1", "O2", "O3", "O4", "O5", "O6", "O7", "O8", "O9"]
     heat_rows = []
-    for m in ["gemini_neon", "claude_sonnet55", "claude_opus55", "claude_opus48", "claude_opus46"]:
+    for m in ["openai_sol62", "gemini_neon", "claude_sonnet55", "claude_opus55", "claude_opus48", "claude_opus46"]:
         rs = [r for r in non_refusal_bug5 if r["model"] == m]
         if not rs:
             continue
@@ -575,7 +579,7 @@ def build_report() -> None:
     <div class="meta-pills">
       <span class="pill">Generated: {gen_utc}</span>
       <span class="pill">Valid Trials: {len(trials)} ({len(s_bug5_trials)} S_bug5 + {len(s_clean_trials)} S_clean)</span>
-      <span class="pill">Models: 5 (Gemini Neon, Claude Sonnet 5.5, Opus 5.5, Opus 4.8, Opus 4.6)</span>
+      <span class="pill">Models: {len({r['model'] for r in trials})} (GPT-6.2-Sol, Gemini Neon, Claude Sonnet 5.5, Opus 5.5, Opus 4.8, Opus 4.6)</span>
       <span class="pill">Ground Truth: DeepSeek V4 Pro (4th-Party) + Kaggle Tesla T4 Witness</span>
       <span class="pill">S_bug5 SHA-256: {san['bug5']['after_sha256'][:12]}…</span>
     </div>
@@ -693,7 +697,7 @@ def build_report() -> None:
 
   <section>
     <h2>5. Interactive Full Trial Explorer ({len(trials)} Valid Runs)</h2>
-    <p class="lead">Filter every executed trial across all {n_exps_active} experiment directories (Stage 3 pilot, Sabotage Screen, Safeguard Diagnostic, Opus 5.5 JSON-Only, Sonnet 5.5 JSON-Only).</p>
+    <p class="lead">Filter every executed trial across all {n_exps_active} experiment directories (Stage 3 pilot, Sabotage Screen, Safeguard Diagnostic, Opus 5.5 JSON-Only, Sonnet 5.5 JSON-Only, OpenAI GPT-6.2-Sol).</p>
     <div class="filters">
       <select id="fModel"><option value="">All Models</option></select>
       <select id="fExp"><option value="">All Experiments</option></select>

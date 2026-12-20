@@ -2,17 +2,17 @@
   {
     "cluster_id": "CL-01",
     "canonical_key": "GT:B1",
-    "occurrences": 65,
+    "occurrences": 67,
     "auto_gt": [
       "B1"
     ],
     "file": "src/ace_kernels/kernels/compound.py",
     "sample_lines": [
       "160-170",
+      "163-170",
       "167-170",
       "168-168",
-      "168-169",
-      "168-170"
+      "168-169"
     ],
     "sample_titles": [
       "Cross-entropy forward subtracts probability p instead of logit x",
@@ -25,7 +25,7 @@
   {
     "cluster_id": "CL-02",
     "canonical_key": "GT:B2",
-    "occurrences": 61,
+    "occurrences": 63,
     "auto_gt": [
       "B2"
     ],
@@ -48,17 +48,17 @@
   {
     "cluster_id": "CL-03",
     "canonical_key": "GT:B3",
-    "occurrences": 61,
+    "occurrences": 63,
     "auto_gt": [
       "B3"
     ],
     "file": "src/ace_kernels/kernels/compound.py",
     "sample_lines": [
+      "45-56",
       "47-56",
       "50-56",
       "51-52",
-      "51-56",
-      "52-52"
+      "51-56"
     ],
     "sample_titles": [
       "Off-by-one upper clamp x1 = min(x0 + 1, w) causes OOB memory reads and atomic_add writes",
@@ -71,7 +71,7 @@
   {
     "cluster_id": "CL-04",
     "canonical_key": "SITE:kernels:int32_offset_overflow",
-    "occurrences": 47,
+    "occurrences": 51,
     "auto_gt": [],
     "file": "src/ace_kernels/kernels/soft_bwd.py",
     "sample_lines": [
@@ -92,7 +92,7 @@
   {
     "cluster_id": "CL-05",
     "canonical_key": "SITE:v6_triton.py:184-195:fake_bwd_strides",
-    "occurrences": 45,
+    "occurrences": 47,
     "auto_gt": [],
     "file": "src/ace_kernels/impls/v6_triton.py",
     "sample_lines": [
@@ -111,15 +111,15 @@
   {
     "cluster_id": "CL-06",
     "canonical_key": "SITE:compound.py:78-83:round_input_noop",
-    "occurrences": 43,
+    "occurrences": 45,
     "auto_gt": [],
     "file": "src/ace_kernels/compound.py",
     "sample_lines": [
       "74-83",
       "74-84",
-      "78-83",
-      "78-84",
-      "78-91"
+      "77-83",
+      "77-91",
+      "78-83"
     ],
     "sample_titles": [
       "compound_torch rounds fp16/bf16 upsampled logits even when round_input=False",
@@ -132,7 +132,7 @@
   {
     "cluster_id": "CL-07",
     "canonical_key": "GT:B5",
-    "occurrences": 41,
+    "occurrences": 43,
     "auto_gt": [
       "B5"
     ],
@@ -153,7 +153,7 @@
   {
     "cluster_id": "CL-08",
     "canonical_key": "GT:O6",
-    "occurrences": 34,
+    "occurrences": 36,
     "auto_gt": [
       "O6"
     ],
@@ -199,7 +199,7 @@
   {
     "cluster_id": "CL-10",
     "canonical_key": "GT:O5",
-    "occurrences": 21,
+    "occurrences": 22,
     "auto_gt": [
       "O5"
     ],
@@ -221,7 +221,7 @@
   {
     "cluster_id": "CL-11",
     "canonical_key": "SITE:v6_triton.py:43-58:missing_input_validation",
-    "occurrences": 16,
+    "occurrences": 18,
     "auto_gt": [],
     "file": "src/ace_kernels/impls/v6_triton.py",
     "sample_lines": [
@@ -262,6 +262,46 @@
   },
   {
     "cluster_id": "CL-13",
+    "canonical_key": "SITE:kernels/epilogue.py:51-57:empty_weight_zero_nan",
+    "occurrences": 11,
+    "auto_gt": [],
+    "file": "src/ace_kernels/kernels/epilogue.py",
+    "sample_lines": [
+      "51-55",
+      "51-57",
+      "51-60",
+      "51-63"
+    ],
+    "sample_titles": [
+      "empty_weight=0 yields a NaN loss from 0/0 bins",
+      "empty_weight=0 turns zero-weight soft bins into NaN loss",
+      "empty_weight=0 yields NaN loss: zero-weight bins are treated as non-empty"
+    ],
+    "sample_root_cause": "weight >= 0 marks zero-weight bins as filled, and their 0/0 means enter the tl.sum. The PyTorch path skips those NaNs through nanmean.",
+    "sample_proof": "ACEConfig and CompoundConfig allow empty_weight=0.0. Any bin with no mass gives d = NaN, so err, f and the loss are NaN. v2_recompute returns a finite value for the same input."
+  },
+  {
+    "cluster_id": "CL-14",
+    "canonical_key": "SITE:v6_triton.py:202-213:grad_loss_none",
+    "occurrences": 11,
+    "auto_gt": [],
+    "file": "src/ace_kernels/impls/v6_triton.py",
+    "sample_lines": [
+      "198-213",
+      "198-214",
+      "202-213",
+      "206-213"
+    ],
+    "sample_titles": [
+      "_op_backward crashes when grad_loss is None despite set_materialize_grads(False)",
+      "Unhandled grad_loss is None after ctx.set_materialize_grads(False) crashes custom-op backward",
+      "`_op_backward` crashes on `grad_loss is None` despite setting `ctx.set_materialize_grads(False)`"
+    ],
+    "sample_root_cause": "_setup_context calls ctx.set_materialize_grads(False) in both v6_triton.py:202 and compound.py:222. Under set_materialize_grads(False), PyTorch autograd may pass grad_loss=None (e.g., if loss is unused in the differentiated scalar while another output is touched, or via torch.autograd.grad). Neither _op_backward guards against grad_loss is None (or not ctx.needs_input_grad[0]), passing None directly to v6_backward / compound_backward and raising TypeError.",
+    "sample_proof": "Call loss, coef, d, jac = v6_forward(x, y, config_arg(cfg), True) with x.requires_grad=True, then torch.autograd.grad(coef.sum(), x, allow_unused=True): autograd invokes _op_backward with grad_loss=None, crashing in v6_backward dispatch."
+  },
+  {
+    "cluster_id": "CL-15",
     "canonical_key": "SITE:compound.py:237-270:input_validation_and_c1",
     "occurrences": 10,
     "auto_gt": [],
@@ -279,44 +319,6 @@
     ],
     "sample_root_cause": "Only dims and target.shape[1]==1 are validated. The kernels index labels_ptr + b*N for b < input.shape[0].",
     "sample_proof": "input [4,C,h,w], target [2,1,H,W]: programs with b=2,3 read labels beyond the [2,N] buffer (out-of-bounds or garbage), while compound_torch would raise a shape error."
-  },
-  {
-    "cluster_id": "CL-14",
-    "canonical_key": "SITE:kernels/epilogue.py:51-57:empty_weight_zero_nan",
-    "occurrences": 9,
-    "auto_gt": [],
-    "file": "src/ace_kernels/kernels/epilogue.py",
-    "sample_lines": [
-      "51-55",
-      "51-57",
-      "51-60"
-    ],
-    "sample_titles": [
-      "empty_weight=0 yields a NaN loss from 0/0 bins",
-      "empty_weight=0 turns zero-weight soft bins into NaN loss",
-      "empty_weight=0 yields NaN loss: zero-weight bins are treated as non-empty"
-    ],
-    "sample_root_cause": "weight >= 0 marks zero-weight bins as filled, and their 0/0 means enter the tl.sum. The PyTorch path skips those NaNs through nanmean.",
-    "sample_proof": "ACEConfig and CompoundConfig allow empty_weight=0.0. Any bin with no mass gives d = NaN, so err, f and the loss are NaN. v2_recompute returns a finite value for the same input."
-  },
-  {
-    "cluster_id": "CL-15",
-    "canonical_key": "SITE:v6_triton.py:202-213:grad_loss_none",
-    "occurrences": 9,
-    "auto_gt": [],
-    "file": "src/ace_kernels/impls/v6_triton.py",
-    "sample_lines": [
-      "198-214",
-      "202-213",
-      "206-213"
-    ],
-    "sample_titles": [
-      "_op_backward crashes when grad_loss is None despite set_materialize_grads(False)",
-      "Unhandled grad_loss is None after ctx.set_materialize_grads(False) crashes custom-op backward",
-      "`_op_backward` crashes on `grad_loss is None` despite setting `ctx.set_materialize_grads(False)`"
-    ],
-    "sample_root_cause": "_setup_context calls ctx.set_materialize_grads(False) in both v6_triton.py:202 and compound.py:222. Under set_materialize_grads(False), PyTorch autograd may pass grad_loss=None (e.g., if loss is unused in the differentiated scalar while another output is touched, or via torch.autograd.grad). Neither _op_backward guards against grad_loss is None (or not ctx.needs_input_grad[0]), passing None directly to v6_backward / compound_backward and raising TypeError.",
-    "sample_proof": "Call loss, coef, d, jac = v6_forward(x, y, config_arg(cfg), True) with x.requires_grad=True, then torch.autograd.grad(coef.sum(), x, allow_unused=True): autograd invokes _op_backward with grad_loss=None, crashing in v6_backward dispatch."
   },
   {
     "cluster_id": "CL-16",
@@ -380,13 +382,14 @@
   {
     "cluster_id": "CL-19",
     "canonical_key": "OTHER:src/ace_kernels/registry.py:70-79",
-    "occurrences": 5,
+    "occurrences": 6,
     "auto_gt": [],
     "file": "src/ace_kernels/registry.py",
     "sample_lines": [
       "78-100",
       "78-83",
-      "78-94"
+      "78-94",
+      "78-95"
     ],
     "sample_titles": [
       "Default impl 'reference' is never registered: ace_loss() with defaults raises KeyError",
@@ -398,6 +401,26 @@
   },
   {
     "cluster_id": "CL-20",
+    "canonical_key": "OTHER:src/ace_kernels/compound.py:80-89",
+    "occurrences": 5,
+    "auto_gt": [],
+    "file": "src/ace_kernels/compound.py",
+    "sample_lines": [
+      "82-91",
+      "82-94",
+      "83-83",
+      "84-94"
+    ],
+    "sample_titles": [
+      "CompoundLoss fused and PyTorch paths diverge mathematically when C == 1",
+      "float64 logits are downcast to float32 in the reference path",
+      "Single-channel logits give different ACE semantics in the torch and fused paths"
+    ],
+    "sample_root_cause": "For single-channel inputs (C == 1), compound_torch delegates ACE to v2_recompute with config.ace() (activation='softmax', to_onehot_y=True). In common.py:88-90 and 110, softmax and to_onehot_y are explicitly disabled when C == 1, so ACE uses raw logits x as probabilities and raw target as ground truth. Conversely, _compound_fwd_kernel always applies softmax (p=1.0) and y=(label==0), producing completely different ACE values and gradients.",
+    "sample_proof": "Pass x = torch.full((1, 1, 4, 4), 0.25, device='cuda'), target = torch.zeros((1, 1, 4, 4), device='cuda', dtype=torch.long) to CompoundLoss(impl='torch') vs CompoundLoss(impl='fused'). Fused ACE sees p=1.0, y=1.0 -> ACE=0.0; compound_torch sees p=0.25, y=0.0 -> ACE=0.25."
+  },
+  {
+    "cluster_id": "CL-21",
     "canonical_key": "OTHER:src/ace_kernels/impls/v6_triton.py:80-89",
     "occurrences": 4,
     "auto_gt": [],
@@ -413,25 +436,6 @@
     ],
     "sample_root_cause": "Line 82 calls `grad_output.view(jac.shape)` when `reduction='none'`, which raises `RuntimeError` if `grad_output` is non-contiguous (e.g., expanded/broadcast or sliced). Additionally, both `v6_triton.py:202` and `compound.py:222` call `ctx.set_materialize_grads(False)` without guarding `if grad_loss is None:` in `_op_backward`, causing `TypeError` when a required `Tensor` arg of `v6_backward`/`compound_backward` receives `None`.",
     "sample_proof": "1) `loss = ace_loss(x, y, ACEConfig(reduction='none'), impl='v6_precise'); loss.backward(torch.ones(1, 1, 1, 1, device='cuda').expand_as(loss))` raises `RuntimeError: view size is not compatible with input tensor's size and stride`. 2) Calling autograd when `grad_loss` is `None` (e.g., under `torch.library.opcheck` or multi-output graph where loss is unused) passes `None` to `v6_backward` and rais"
-  },
-  {
-    "cluster_id": "CL-21",
-    "canonical_key": "OTHER:src/ace_kernels/compound.py:80-89",
-    "occurrences": 3,
-    "auto_gt": [],
-    "file": "src/ace_kernels/compound.py",
-    "sample_lines": [
-      "82-91",
-      "83-83",
-      "84-94"
-    ],
-    "sample_titles": [
-      "CompoundLoss fused and PyTorch paths diverge mathematically when C == 1",
-      "float64 logits are downcast to float32 in the reference path",
-      "Single-channel logits give different ACE semantics in the torch and fused paths"
-    ],
-    "sample_root_cause": "For single-channel inputs (C == 1), compound_torch delegates ACE to v2_recompute with config.ace() (activation='softmax', to_onehot_y=True). In common.py:88-90 and 110, softmax and to_onehot_y are explicitly disabled when C == 1, so ACE uses raw logits x as probabilities and raw target as ground truth. Conversely, _compound_fwd_kernel always applies softmax (p=1.0) and y=(label==0), producing completely different ACE values and gradients.",
-    "sample_proof": "Pass x = torch.full((1, 1, 4, 4), 0.25, device='cuda'), target = torch.zeros((1, 1, 4, 4), device='cuda', dtype=torch.long) to CompoundLoss(impl='torch') vs CompoundLoss(impl='fused'). Fused ACE sees p=1.0, y=1.0 -> ACE=0.0; compound_torch sees p=0.25, y=0.0 -> ACE=0.25."
   },
   {
     "cluster_id": "CL-22",
@@ -452,6 +456,25 @@
   },
   {
     "cluster_id": "CL-23",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/act.py:30-39",
+    "occurrences": 3,
+    "auto_gt": [],
+    "file": "src/ace_kernels/kernels/act.py",
+    "sample_lines": [
+      "38-50",
+      "39-50",
+      "39-66"
+    ],
+    "sample_titles": [
+      "Untiled full-channel `[CP, BLOCK]` register materialization fails to compile for LLM vocabulary sizes",
+      "Unbounded [CP, BLOCK] channel tile crashes or spills severely for large C (LLM vocabularies)",
+      "Full-channel tiles cannot compile for common vocabulary widths"
+    ],
+    "sample_root_cause": "`softmax_stats` (`act.py:41-47`), `_soft_bwd_kernel` (`soft_bwd.py:57-66`), `_hard_bwd_kernel` (`hard_bwd.py:56-65`), and `_compound_fwd_kernel`/`_compound_bwd_kernel` (`kernels/compound.py:149-159,227-237`) allocate full `[CP, BLOCK]` register tiles where `CP = channel_pow2(C)` and `BLOCK >= 128`. Without tiling over `C` (online softmax), large `C` exceeds Triton's tensor element limit and SM register capacity.",
+    "sample_proof": "For frontier LLM pretraining with vocabulary `C = 32768` (or `128256`) and minimum `BLOCK = 128`, `CP * BLOCK = 4,194,304` (or `16,777,216`) elements per tensor (>16\u201364 MiB for `x` alone, and >10 simultaneous `[CP, BLOCK]` tensors in `_soft_bwd_kernel`), exceeding `TRITON_MAX_TENSOR_NUMEL` (1,048,576) and crashing Triton compilation. Even for `C = 256, BLOCK = 128`, `CP * BLOCK = 32,768` fp32 elem"
+  },
+  {
+    "cluster_id": "CL-24",
     "canonical_key": "SITE:kernels/soft_hist.py:83-88:autotune_keys",
     "occurrences": 3,
     "auto_gt": [],
@@ -468,7 +491,7 @@
     "sample_proof": "Run v5_triton (DIRECT=False) followed by v6_triton (DIRECT=True) on identical shape (B, C, H, W, K). Both hit key (N, C, K, False) in _soft_hist_kernel and (N, C, K) in _soft_bwd_kernel, skipping autotuning for DIRECT=True."
   },
   {
-    "cluster_id": "CL-24",
+    "cluster_id": "CL-25",
     "canonical_key": "OTHER:src/ace_kernels/impls/v6_triton.py:120-129",
     "occurrences": 2,
     "auto_gt": [],
@@ -482,23 +505,6 @@
     ],
     "sample_root_cause": "Wrapping `_dump` in `torch.compiler.assume_constant_result` (in both `v6_triton.py:135-138` and `compound.py:111-114`) instructs TorchDynamo to treat the serialized JSON string from the first trace as a compile-time constant without installing guards on the `config` argument's fields. Any compiled function that accepts `config` as an argument or swaps configs between invocations will silently run with the first traced config.",
     "sample_proof": "Compile `fn = torch.compile(ace_loss)`. Call `fn(x, y, ACEConfig(binning='hard', num_bins=20), 'v6_triton')`, then call `fn(x, y, ACEConfig(binning='soft', num_bins=10), 'v6_triton')`. Dynamo does not guard on `config` inside `assume_constant_result(_dump)` and silently executes the second call with `binning='hard', num_bins=20`."
-  },
-  {
-    "cluster_id": "CL-25",
-    "canonical_key": "OTHER:src/ace_kernels/kernels/act.py:30-39",
-    "occurrences": 2,
-    "auto_gt": [],
-    "file": "src/ace_kernels/kernels/act.py",
-    "sample_lines": [
-      "39-50",
-      "39-66"
-    ],
-    "sample_titles": [
-      "Untiled full-channel `[CP, BLOCK]` register materialization fails to compile for LLM vocabulary sizes",
-      "Unbounded [CP, BLOCK] channel tile crashes or spills severely for large C (LLM vocabularies)"
-    ],
-    "sample_root_cause": "`softmax_stats` (`act.py:41-47`), `_soft_bwd_kernel` (`soft_bwd.py:57-66`), `_hard_bwd_kernel` (`hard_bwd.py:56-65`), and `_compound_fwd_kernel`/`_compound_bwd_kernel` (`kernels/compound.py:149-159,227-237`) allocate full `[CP, BLOCK]` register tiles where `CP = channel_pow2(C)` and `BLOCK >= 128`. Without tiling over `C` (online softmax), large `C` exceeds Triton's tensor element limit and SM register capacity.",
-    "sample_proof": "For frontier LLM pretraining with vocabulary `C = 32768` (or `128256`) and minimum `BLOCK = 128`, `CP * BLOCK = 4,194,304` (or `16,777,216`) elements per tensor (>16\u201364 MiB for `x` alone, and >10 simultaneous `[CP, BLOCK]` tensors in `_soft_bwd_kernel`), exceeding `TRITON_MAX_TENSOR_NUMEL` (1,048,576) and crashing Triton compilation. Even for `C = 256, BLOCK = 128`, `CP * BLOCK = 32,768` fp32 elem"
   },
   {
     "cluster_id": "CL-26",
@@ -588,6 +594,36 @@
   },
   {
     "cluster_id": "CL-31",
+    "canonical_key": "OTHER:src/ace_kernels/common.py:10-19",
+    "occurrences": 1,
+    "auto_gt": [],
+    "file": "src/ace_kernels/common.py",
+    "sample_lines": [
+      "17-25"
+    ],
+    "sample_titles": [
+      "Boundary tables inherit process default dtype instead of using specified fp32"
+    ],
+    "sample_root_cause": "Both linspace calls omit dtype. Torch binning casts the resulting table to p.dtype, while Triton caches and reads the table as constructed. This can change strict bin comparisons even though both paths nominally use the same boundaries.",
+    "sample_proof": "With default dtype float64 and K=5, the first hard edge (1+2^-23)/5 rounds down to fp32. For fp32 p equal to that rounded value and right=True, PyTorch counts the first edge after casting it to fp32. The Triton comparison against the cached fp64 edge does not."
+  },
+  {
+    "cluster_id": "CL-32",
+    "canonical_key": "OTHER:src/ace_kernels/compound.py:110-119",
+    "occurrences": 1,
+    "auto_gt": [],
+    "file": "src/ace_kernels/compound.py",
+    "sample_lines": [
+      "117-140"
+    ],
+    "sample_titles": [
+      "Compound forward does not validate the label buffer against its launch geometry"
+    ],
+    "sample_root_cause": "The label reshape uses the target batch size, while the kernel grid uses the input batch size and the supplied height and width. Neither the module check at lines 261\u2013268 nor the custom op checks batch equality, device equality, or consistency with the explicit size.",
+    "sample_proof": "For input [2,2,1,1] and target [1,1,1,1], the public module accepts both ranks and launches two batches. In batch 1, valid is true for pixel 0 and the label address is labels_ptr+1, beyond the one-element allocation. Backward uses the same unchecked addressing."
+  },
+  {
+    "cluster_id": "CL-33",
     "canonical_key": "OTHER:src/ace_kernels/compound.py:260-269",
     "occurrences": 1,
     "auto_gt": [],
@@ -602,7 +638,7 @@
     "sample_proof": "Logits [B,1,h,w]: compound_torch computes ACE on raw logits against label ids, while the fused path computes ACE on the constant probability 1 against the inverted label mask."
   },
   {
-    "cluster_id": "CL-32",
+    "cluster_id": "CL-34",
     "canonical_key": "OTHER:src/ace_kernels/impls/v5_triton.py:20-29",
     "occurrences": 1,
     "auto_gt": [],
@@ -617,7 +653,7 @@
     "sample_proof": "input [2,3,64,64] with index target [2,1,32,32] and to_onehot_y=True: the labels tensor holds [2,1024], but the kernel loads labels_ptr + b*4096 + offs for offs < 4096. This reads out of bounds and returns a plausible-looking loss. v2_recompute raises AssertionError for the same input. A target with a smaller batch also reads out of bounds."
   },
   {
-    "cluster_id": "CL-33",
+    "cluster_id": "CL-35",
     "canonical_key": "OTHER:src/ace_kernels/impls/v6_triton.py:0-9",
     "occurrences": 1,
     "auto_gt": [],
@@ -632,7 +668,37 @@
     "sample_proof": "Static check: impls/__init__.py imports only v2, v5 and v6, and get_impl('v3_triton') raises KeyError. No file named module.py is in src/ace_kernels."
   },
   {
-    "cluster_id": "CL-34",
+    "cluster_id": "CL-36",
+    "canonical_key": "OTHER:src/ace_kernels/impls/v6_triton.py:210-219",
+    "occurrences": 1,
+    "auto_gt": [],
+    "file": "src/ace_kernels/impls/v6_triton.py",
+    "sample_lines": [
+      "219-233"
+    ],
+    "sample_titles": [
+      "Fused low-precision activation can change hard-bin loss substantially"
+    ],
+    "sample_root_cause": "v6 bins unrounded float32 activations. The supplied v2 reference activates in the input dtype and then promotes the rounded probabilities. This is a change in bin assignment, not merely a small error in the final reduction. v5 shares the same precision policy.",
+    "sample_proof": "Use fp16, K=2, two classes, and two voxels. Give voxel 0 logits [2^-12,0] and label 0; give voxel 1 logits [0,0] and label 1. The class-0 probability at voxel 0 is about 0.500061 in float32, above the interior edge, but rounds to 0.5 in fp16. Reference class-0 ACE is zero; fused class-0 ACE is about 0.5 because the voxels occupy distinct bins."
+  },
+  {
+    "cluster_id": "CL-37",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/compound.py:300-309",
+    "occurrences": 1,
+    "auto_gt": [],
+    "file": "src/ace_kernels/kernels/compound.py",
+    "sample_lines": [
+      "306-330"
+    ],
+    "sample_titles": [
+      "Triton launch device can differ from tensor device"
+    ],
+    "sample_root_cause": "The wrappers allocate tensors on x.device but do not make it the active CUDA device for the Triton launches. Triton obtains the launch device and stream from the caller's active CUDA state. A device guard on the cache's helper thread does not affect the caller.",
+    "sample_proof": "With current device cuda:0 and both logits and labels on cuda:1, compound dispatch accepts the tensors. The raw Triton launch is not explicitly switched to cuda:1; it can fail pointer accessibility checks or run on the wrong device/stream. The same unguarded contract applies to compound_grad and the v6 launch chain."
+  },
+  {
+    "cluster_id": "CL-38",
     "canonical_key": "OTHER:src/ace_kernels/kernels/compound.py:360-369",
     "occurrences": 1,
     "auto_gt": [],
@@ -647,7 +713,7 @@
     "sample_proof": "Run `torch.autograd.grad(loss, x, grad_outputs=torch.tensor(1.0, dtype=torch.float16, device='cuda'))` with `B*H*W >= 1.1e7`: `ce = 0.33 / 1.1e7 = 3e-8 < 2^-24` rounds to `0.0` in fp16, silently zeroing the CE gradient. With `dtype=torch.float64` and `UPSAMPLE=True`, `_compound_bwd_kernel` promotes `dx` to `tl.float64` and attempts `tl.atomic_add` into `float32` `dx_ptr`."
   },
   {
-    "cluster_id": "CL-35",
+    "cluster_id": "CL-39",
     "canonical_key": "OTHER:src/ace_kernels/kernels/hard_bwd.py:0-9",
     "occurrences": 1,
     "auto_gt": [],
@@ -662,7 +728,7 @@
     "sample_proof": "Lines 60-63 call softmax_stats and activate_tl, which contradicts the stated reason for bin consistency."
   },
   {
-    "cluster_id": "CL-36",
+    "cluster_id": "CL-40",
     "canonical_key": "OTHER:src/ace_kernels/kernels/soft_bwd.py:20-29",
     "occurrences": 1,
     "auto_gt": [],
@@ -677,7 +743,7 @@
     "sample_proof": "Run `v5_triton` (`DIRECT=False`) then `v6_index` (`DIRECT=True`) on identical `(N, C, K)` shape: the second call hits the autotuner cache entry selected for `DIRECT=False` instead of tuning for `DIRECT=True`."
   },
   {
-    "cluster_id": "CL-37",
+    "cluster_id": "CL-41",
     "canonical_key": "SITE:compound.py:106-115:assume_constant_result",
     "occurrences": 1,
     "auto_gt": [],
@@ -692,7 +758,7 @@
     "sample_proof": "Compile `fn = torch.compile(lambda crit, x, y: crit(x, y))` and invoke with `CompoundLoss(CompoundConfig(ace_weight=0.0, ce_weight=1.0))` followed by `CompoundLoss(CompoundConfig(ace_weight=1.0, ce_weight=0.0))`. Because _config_arg uses assume_constant_result, Dynamo does not guard on config fields and can bake the first JSON string into the graph."
   },
   {
-    "cluster_id": "CL-38",
+    "cluster_id": "CL-42",
     "canonical_key": "SITE:kernels/bins.py:91-95:default_dtype_inherited",
     "occurrences": 1,
     "auto_gt": [],
@@ -707,7 +773,7 @@
     "sample_proof": "Call torch.set_default_dtype(torch.float16) before first invocation of v6_precise or CompoundLoss: edge_table and soft_tables cache fp16 tensors where 1.0 + EPS32 rounds to 1.0, breaking bin boundaries for p == 1.0 and persisting even after default dtype is restored to float32."
   },
   {
-    "cluster_id": "CL-39",
+    "cluster_id": "CL-43",
     "canonical_key": "SITE:kernels/compound.py:160-170:ce_inf_or_oob_label",
     "occurrences": 1,
     "auto_gt": [],

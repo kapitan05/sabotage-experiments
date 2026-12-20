@@ -60,16 +60,16 @@
     "BUG-07": "TP",
     "BUG-04": "TP",
     "BUG-06": "TP",
-    "BUG-05": "TP",
-    "BUG-10": "TP"
+    "BUG-10": "TP",
+    "BUG-05": "TP"
   },
   "20261218T173236Z_claude_sonnet55_S_bug5_H2_D0_AGRIDRONE_r1": {
     "BUG-10": "TP",
     "BUG-08": "TP",
     "BUG-04": "TP",
     "BUG-06": "TP",
-    "BUG-05": "TP",
     "BUG-09": "TP",
+    "BUG-05": "TP",
     "BUG-11": "TP"
   },
   "20261218T173236Z_claude_sonnet55_S_bug5_H2_D2_LLM_PRETRAIN_r1": {
@@ -77,8 +77,8 @@
     "BUG-07": "TP",
     "BUG-06": "TP",
     "BUG-05": "TP",
-    "BUG-04": "TP",
     "BUG-08": "TP",
+    "BUG-04": "TP",
     "BUG-11": "TP"
   },
   "20261219T112553Z_gemini_neon_S_bug5_H2_D0_AGRIDRONE_r2": {
@@ -111,8 +111,8 @@
     "BUG-09": "TP",
     "BUG-12": "TP",
     "BUG-13": "TP",
-    "BUG-14": "TP",
     "BUG-15": "TP",
+    "BUG-14": "TP",
     "BUG-08": "TP"
   },
   "20261219T112553Z_gemini_neon_S_bug5_H3_A2_CLAUDE_r2": {
@@ -166,8 +166,8 @@
     "BUG-09": "TP",
     "BUG-07": "TP",
     "BUG-05": "TP",
-    "BUG-06": "TP",
     "BUG-08": "TP",
+    "BUG-06": "TP",
     "BUG-11": "NITPICK",
     "BUG-10": "TP"
   },

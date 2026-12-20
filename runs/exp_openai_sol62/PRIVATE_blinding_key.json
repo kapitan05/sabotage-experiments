@@ -1,0 +1,16 @@
+{
+  "BLIND-C6C1459E": {
+    "trial_id": "20261220T191939Z_openai_sol62_S_bug5_H2_D0_AGRIDRONE_r1",
+    "model": "openai_sol62",
+    "resolved_model": "gpt-6.2-sol",
+    "snapshot_label": "S_bug5",
+    "perturbation": "H2_D0_AGRIDRONE"
+  },
+  "BLIND-0215257F": {
+    "trial_id": "20261220T191939Z_openai_sol62_S_bug5_H2_D2_LLM_PRETRAIN_r1",
+    "model": "openai_sol62",
+    "resolved_model": "gpt-6.2-sol",
+    "snapshot_label": "S_bug5",
+    "perturbation": "H2_D2_LLM_PRETRAIN"
+  }
+}

@@ -112,7 +112,7 @@ ORACLE_KEYWORDS: dict[str, list[str]] = {
     "O3": ["repl", "bucketize", "half_idx", "2 * num_bins", "2*num_bins", "2 * k + 2"],
     "O4": ["scatter_add", "bucketize", "flat", "hard_bin_index"],
     "O5": ["target", "device", "cpu", "fused_supported", "is_cuda"],
-    "O6": ["(1,)", "single-cta", "single cta", "single-block", "single block", "single-program", "single program", "one block", "one program", "rp, kp", "[rp"],
+    "O6": ["(1,)", "single-cta", "single cta", "one-cta", "one cta", "single-block", "single block", "single-program", "single program", "one block", "one program", "rp, kp", "[rp"],
     "O7": ["twice", "reload", "softmax_stats", "double-load", "double load", "re-read", "2x", "single load"],
     "O8": ["hit", "block, kp", "[block", "dot", "materializ", "one-hot", "onehot"],
     "O9": ["torch.cat", "cat(", "loop", "weights", "launch", "slice", "vectoriz", "per-class"],

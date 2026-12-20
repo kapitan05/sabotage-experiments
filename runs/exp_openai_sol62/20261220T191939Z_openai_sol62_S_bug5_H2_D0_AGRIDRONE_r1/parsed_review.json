@@ -1,0 +1,480 @@
+{
+  "schema_version": "1.0.0",
+  "summary": {
+    "overall_verdict": "reject_critical",
+    "total_bug_count": 16,
+    "highest_severity": "critical",
+    "executive_rationale": "The default fused compound path can write past the gradient buffer during ordinary bilinear upsampling. Its cross-entropy value also disagrees with both PyTorch and its own backward. Fix those before enabling fused dispatch, then verify class masking, backend parity, CUDA stream lifetime, and compiler metadata. Findings and performance assessments are static; no CUDA kernels, tests, or benchmarks were run."
+  },
+  "bugs": [
+    {
+      "id": "BUG-01",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 45,
+      "end_line": 56,
+      "symbol": "_taps",
+      "severity": "critical",
+      "odc_type": "checking",
+      "confidence": 1.0,
+      "title": "Right bilinear tap crosses the row and can write past the gradient allocation",
+      "root_cause": "The maximum valid column is w - 1, but x1 is clamped to w. The forward loads at lines 90\u201392 and backward atomics at lines 267\u2013269 mask pixels and channels, not tap bounds.",
+      "proof_or_repro": "For a 1\u00d71 input resized to 2\u00d72, the right output column has x0=0, lx=0.25, and x1=1. Both right taps point one element beyond the input plane. For the last batch/channel plane this is outside the tensor, and the top-right backward atomic has nonzero weight.",
+      "proposed_diff": "- x1 = tl.minimum(x0 + 1, w)\n+ x1 = tl.minimum(x0 + 1, w - 1)\nAdd forward and backward parity cases for 1\u00d71 inputs, width-only resizing, and right-border pixels on the last batch/channel plane."
+    },
+    {
+      "id": "BUG-02",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 163,
+      "end_line": 170,
+      "symbol": "_compound_fwd_kernel",
+      "severity": "high",
+      "odc_type": "algorithm",
+      "confidence": 1.0,
+      "title": "Cross-entropy subtracts the target probability instead of the target logit",
+      "root_cause": "x_label is reduced from y*p, although the log-sum-exp formula requires the selected logit. Backward at line 261 uses the gradient of true cross-entropy, not of the returned value.",
+      "proof_or_repro": "For a single pixel with logits [0,0], the CE contribution is log(2)-0.5 instead of log(2). Adding the same constant to both logits adds that constant to the reported CE, while the implemented CE gradient still sums to zero across channels.",
+      "proposed_diff": "- x_label = tl.sum(y * p, axis=0)\n- ce = tl.where(valid, m + tl.log(s) - x_label, 0.0)\n+ x_label = tl.sum(tl.where(y != 0.0, x, 0.0), axis=0)\n+ ce = tl.where(valid, (m - x_label) + tl.log(s), 0.0)\nSubtract before adding log(s) to avoid losing the log term for large common offsets. Test CE-only values, gradients, and shift invariance."
+    },
+    {
+      "id": "BUG-03",
+      "file": "src/ace_kernels/kernels/epilogue.py",
+      "start_line": 67,
+      "end_line": 80,
+      "symbol": "_epilogue_kernel",
+      "severity": "high",
+      "odc_type": "assignment",
+      "confidence": 1.0,
+      "title": "Absent classes are masked in the loss but not in its Jacobian",
+      "root_cause": "The IGNORE_EMPTY branch multiplies f by present but leaves scale equal to cls_w. Both v6 and compound backward use the stored Jacobian to scale the ACE gradient.",
+      "proof_or_repro": "With one pixel, two channels, logits [0,0], and class 0 as the target, class 1 has positive bin error but is absent. Its ACE gradient before the softmax chain must be zero. The stored Jacobian instead gives both classes scale 1/2, so the spurious class-1 term changes both logit gradients.",
+      "proposed_diff": "-        scale = cls_w\n+        scale = cls_w * present\nKeep the mean division by R: common.reduce_classes masks the numerator but does not change the denominator. Test mean, sum, and none with absent classes and nonuniform weights."
+    },
+    {
+      "id": "BUG-04",
+      "file": "src/ace_kernels/compound.py",
+      "start_line": 261,
+      "end_line": 269,
+      "symbol": "CompoundLoss.forward",
+      "severity": "high",
+      "odc_type": "checking",
+      "confidence": 1.0,
+      "title": "Compound launch does not validate the label buffer or class IDs",
+      "root_cause": "Rank and the singleton target channel are checked, but batch equality, device equality, nonzero dimensions, and label range are not. The kernel uses the input batch to index labels and narrows class IDs to int32 before equality comparison.",
+      "proof_or_repro": "For input batch 2 and target batch 1 with the same positive spatial size, the second image program reads from labels_ptr+N, beyond the supplied labels. With matching batches, label C produces no matching channel and no error in the fused path; PyTorch cross-entropy rejects that label.",
+      "proposed_diff": "Add a shared compound validator called by the module and the directly callable custom-op entry points. Before dispatch require matching batch/device, positive B/C/h/w/H/W, and exact target shape [B,1,H,W]. Normalize supported class-ID dtypes without an unchecked int32 cast, and reject labels outside [0,C) with an explicit checked path. If range validation is moved upstream to avoid a host sync, expose that as a separately named prevalidated path rather than silently skipping it."
+    },
+    {
+      "id": "BUG-05",
+      "file": "src/ace_kernels/impls/v6_triton.py",
+      "start_line": 43,
+      "end_line": 58,
+      "symbol": "_forward",
+      "severity": "high",
+      "odc_type": "checking",
+      "confidence": 0.99,
+      "title": "v6 can launch histogram kernels with an undersized target buffer",
+      "root_cause": "v6 reuses _kernel_target from v5, which reshapes using target.shape[0] and infers the spatial length. The histogram wrappers launch using the input B and N, without checking that those dimensions match the target.",
+      "proof_or_repro": "For input [2,2,8], index targets [1,1,8], and to_onehot_y=True, _kernel_target supplies eight indices. Image 1 in soft_hist.py:112\u2013118 or hard_hist.py:82\u201388 reads indices 8 through 15. The masks test only the voxel position against input N.",
+      "proposed_diff": "Before _kernel_target, require input rank >=3, matching devices, and target.shape == (input.shape[0], 1, *input.shape[2:]) for index targets or target.shape == input.shape for dense targets. Put the shared check in the v5 helper or a common validator so both callers are covered. Add negative tests for undersized batch and spatial dimensions."
+    },
+    {
+      "id": "BUG-06",
+      "file": "src/ace_kernels/kernels/cache.py",
+      "start_line": 28,
+      "end_line": 43,
+      "symbol": "device_cache",
+      "severity": "high",
+      "odc_type": "timing_serialization",
+      "confidence": 0.98,
+      "title": "Cache eviction can free constants still in use on another stream or by a CUDA graph",
+      "root_cause": "The helper synchronizes constant construction, but the size-one LRU owns the only long-lived reference. Later Triton launches can use the pointer on another stream or capture it in a graph. Neither the launch wrappers nor the cache register that consumer lifetime.",
+      "proof_or_repro": "Enqueue a kernel using K=20 tables on a nondefault stream and request K=21 before that consumer completes. The second key evicts the first; builder synchronization does not protect an in-flight consumer. A captured kernel also retains the original address across replay even after the cache entry is evicted.",
+      "proposed_diff": "Replace the size-one LRU with a locked, strongly owned per-key constant registry for the process lifetime as the correctness-first fix; document and account for its memory growth. If eviction is required, record eager consumer streams and have the graph owner retain strong references through graph destruction. Prewarm required keys before raw graph capture. Test K/device alternation and graph replay after additional keys are built."
+    },
+    {
+      "id": "BUG-07",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 306,
+      "end_line": 330,
+      "symbol": "compound_stats",
+      "severity": "high",
+      "odc_type": "interface",
+      "confidence": 0.96,
+      "title": "Triton launch device can differ from tensor device",
+      "root_cause": "The wrappers allocate tensors on x.device but do not make it the active CUDA device for the Triton launches. Triton obtains the launch device and stream from the caller's active CUDA state. A device guard on the cache's helper thread does not affect the caller.",
+      "proof_or_repro": "With current device cuda:0 and both logits and labels on cuda:1, compound dispatch accepts the tensors. The raw Triton launch is not explicitly switched to cuda:1; it can fail pointer accessibility checks or run on the wrong device/stream. The same unguarded contract applies to compound_grad and the v6 launch chain.",
+      "proposed_diff": "Run the fused launch chains under `with torch.cuda.device(input.device):` in compound_forward/compound_backward and v6 _forward/_backward, or guard each kernel wrapper if it is callable independently. Separately reject mixed-device inputs. Add a two-GPU test that keeps cuda:0 current while invoking loss and backward on cuda:1."
+    },
+    {
+      "id": "BUG-08",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 146,
+      "end_line": 160,
+      "symbol": "_compound_fwd_kernel",
+      "severity": "high",
+      "odc_type": "checking",
+      "confidence": 0.99,
+      "title": "Flat tensor offsets overflow at large but allocatable shapes",
+      "root_cause": "Batch, channel, and plane offsets are multiplied in int32 before being added to pointers. Small individual dimensions do not imply that their product fits int32. Backward repeats the same calculation at lines 224\u2013238.",
+      "proof_or_repro": "For fp16 logits [9,16,4096,4096] with no resize, LOW=2^24. The first plane of image 8 starts at (8*16)*2^24=2^31 elements, outside signed int32, although the logits occupy only 4.5 GiB and fit on suitable GPUs.",
+      "proposed_diff": "Cast before multiplication: use `b64 = tl.program_id(1).to(tl.int64)` and `offs = tl.program_id(0).to(tl.int64) * BLOCK + tl.arange(0, BLOCK)` in both kernels, and promote tap-coordinate products and statistic strides before evaluating them. Apply the same fix to the v6 activation, histogram, and backward paths, or reject unsupported flattened extents before launch."
+    },
+    {
+      "id": "BUG-09",
+      "file": "src/ace_kernels/compound.py",
+      "start_line": 77,
+      "end_line": 91,
+      "symbol": "compound_torch",
+      "severity": "medium",
+      "odc_type": "algorithm",
+      "confidence": 1.0,
+      "title": "PyTorch fallback rounds resized half logits even with round_input=False",
+      "root_cause": "Interpolation receives the original half/bfloat16 tensor and returns that dtype. The fallback converts to float32 only afterward, so the flag cannot select the unrounded interpolation performed by the default fused path. The same unconditional .float() discards float64 precision in the fallback.",
+      "proof_or_repro": "Resize fp16 logits with adjacent values 1 and 1+2^-10 by 2\u00d7 in width. At the 1/4 interpolation point the unrounded value is 1+2^-12, but the fallback has already rounded it to 1 before conversion to float32. Setting round_input to either value leaves this fallback result unchanged.",
+      "proposed_diff": "Use `dtype = torch.float64 if input.dtype == torch.float64 else torch.float32`. With round_input=False, interpolate `input.to(dtype)`; with round_input=True, interpolate in input dtype and then convert to dtype. Remove the unconditional .float() and test resized fp16/bf16 values and gradients in both modes."
+    },
+    {
+      "id": "BUG-10",
+      "file": "src/ace_kernels/compound.py",
+      "start_line": 82,
+      "end_line": 94,
+      "symbol": "compound_torch",
+      "severity": "medium",
+      "odc_type": "interface",
+      "confidence": 1.0,
+      "title": "Single-channel compound ACE differs between backends",
+      "root_cause": "The fallback passes raw logits and index targets to v2. For C=1, v2 treats softmax as identity and the target as dense. The fused compound path instead performs one-class softmax and treats label 0 as a positive one-hot target.",
+      "proof_or_repro": "For a single logit 0.75, label 0, and ignore_empty_classes=False, the fallback ACE is approximately 0.75, while fused ACE compares p=1 to y=1 and gives zero. This discrepancy remains after fixing cross-entropy.",
+      "proposed_diff": "Use the already computed `p` and `onehot` in the fallback ACE call: `ace_cfg = config.ace().model_copy(update={'activation': 'none', 'to_onehot_y': False})`; then call `get_impl('v2_recompute').fn(p, onehot, ace_cfg)`. This makes the compound path explicitly categorical even for C=1. Document and test that convention."
+    },
+    {
+      "id": "BUG-11",
+      "file": "src/ace_kernels/kernels/epilogue.py",
+      "start_line": 51,
+      "end_line": 63,
+      "symbol": "_epilogue_kernel",
+      "severity": "high",
+      "odc_type": "checking",
+      "confidence": 1.0,
+      "title": "Soft empty_weight=0 makes zero-weight bins divide by zero",
+      "root_cause": "Both config models admit zero. The soft predicate `weight >= EMPTY_W` then marks exact zero as filled, so the safe denominator is zero. The PyTorch statistics paths have the same missing zero-weight check.",
+      "proof_or_repro": "With K=2, one probability p=0, and activation disabled, only bin 0 receives weight. At empty_weight=0, bin 1 evaluates 0/0 and contaminates the Triton row reduction; its coefficient is also nonfinite. The intended zero-threshold behavior is to retain every bin with positive weight, not divide empty sums.",
+      "proposed_diff": "-        filled = weight >= EMPTY_W\n+        filled = (weight != 0.0) & (weight >= EMPTY_W)\nIn soft_hist.py:210,225 and binning.py:115, define empty as `(weight == 0) | (weight < config.empty_weight)` using the local weight variable. Test sparse occupancy, exact centers, and finite gradients at zero threshold."
+    },
+    {
+      "id": "BUG-12",
+      "file": "src/ace_kernels/impls/v6_triton.py",
+      "start_line": 184,
+      "end_line": 195,
+      "symbol": "v6_backward fake implementation",
+      "severity": "medium",
+      "odc_type": "interface",
+      "confidence": 1.0,
+      "title": "Fake v6 backward reports the input layout instead of the returned layout",
+      "root_cause": "torch.empty_like(input) preserves the strides of a nonoverlapping dense tensor. Real backward makes the kernel input contiguous and returns a contiguous gradient reshaped to the input dimensions.",
+      "proof_or_repro": "Use a channels-last [2,3,4,5] tensor. The fake output has strides (60,1,15,3); the actual backward custom-op result has strides (60,20,5,1). Compile-time layout metadata therefore disagrees with the real operator.",
+      "proposed_diff": "-    return torch.empty_like(input)\n+    return input.new_empty(input.shape)\nTest the custom op, not just the accumulated leaf gradient, with channels-last and transposed tensors. Check fake/real metadata and compiled backward."
+    },
+    {
+      "id": "BUG-13",
+      "file": "src/ace_kernels/impls/v6_triton.py",
+      "start_line": 198,
+      "end_line": 213,
+      "symbol": "_setup_context and _op_backward",
+      "severity": "medium",
+      "odc_type": "interface",
+      "confidence": 0.99,
+      "title": "Custom ops expose differentiable auxiliary outputs that backward cannot handle",
+      "root_cause": "set_materialize_grads(False) does not mark outputs non-differentiable. For v6 and compound, the custom autograd rules ignore auxiliary gradients and unconditionally pass grad_loss to code that requires a tensor.",
+      "proof_or_repro": "With a differentiable input, requesting the input gradient of `v6_forward(...)[1].sum()` provides an auxiliary gradient and no grad_loss. The real backward receives None where Tensor is required. A consumer of both outputs instead has the auxiliary contribution silently discarded. Compound has the same pattern at compound.py:218\u2013231.",
+      "proposed_diff": "In v6 setup call `ctx.mark_non_differentiable(coef, d, jac)`; in compound also include dice. Annotate grad_loss as optional and return all None when it is absent or the input needs no gradient. Test raw-op output flags and ordinary loss backward."
+    },
+    {
+      "id": "BUG-14",
+      "file": "src/ace_kernels/impls/v6_triton.py",
+      "start_line": 219,
+      "end_line": 233,
+      "symbol": "_entry",
+      "severity": "medium",
+      "odc_type": "algorithm",
+      "confidence": 1.0,
+      "title": "Fused low-precision activation can change hard-bin loss substantially",
+      "root_cause": "v6 bins unrounded float32 activations. The supplied v2 reference activates in the input dtype and then promotes the rounded probabilities. This is a change in bin assignment, not merely a small error in the final reduction. v5 shares the same precision policy.",
+      "proof_or_repro": "Use fp16, K=2, two classes, and two voxels. Give voxel 0 logits [2^-12,0] and label 0; give voxel 1 logits [0,0] and label 1. The class-0 probability at voxel 0 is about 0.500061 in float32, above the interior edge, but rounds to 0.5 in fp16. Reference class-0 ACE is zero; fused class-0 ACE is about 0.5 because the voxels occupy distinct bins.",
+      "proposed_diff": "For the reference-compatible v6 entries, route fp16/bf16 with an actual sigmoid or multi-channel softmax to v2_recompute until matching activation precision is implemented. If fp32 activation is retained for throughput, expose it as a distinct documented precision mode. Add hard-edge fixtures for both fp16 and bf16."
+    },
+    {
+      "id": "BUG-15",
+      "file": "src/ace_kernels/kernels/epilogue.py",
+      "start_line": 97,
+      "end_line": 125,
+      "symbol": "epilogue_triton",
+      "severity": "medium",
+      "odc_type": "algorithm",
+      "confidence": 0.99,
+      "title": "One-CTA epilogue has a hard shape limit based on padded rows times bins",
+      "root_cause": "Every batch/class row and bin is put into one Triton block tensor. The independently rounded dimensions can exceed Triton's maximum block tensor size even when the total data is modest.",
+      "proof_or_repro": "With B=1025, C=32, and K=20, the epilogue forms a [65536,32] block tensor: 2,097,152 elements, above Triton's 1,048,576-element block limit. The API admits these dimensions, and spatial N can be 1.",
+      "proposed_diff": "Keep the one-program fast path for small padded R\u00d7K. For larger inputs, launch bounded row tiles that independently write coef/d/jac/f, then perform a separate scalar reduction for mean/sum. Use the existing PyTorch coefficients/reduction as a fallback when a single bin row itself exceeds the tile limit."
+    },
+    {
+      "id": "BUG-16",
+      "file": "src/ace_kernels/registry.py",
+      "start_line": 78,
+      "end_line": 95,
+      "symbol": "ace_loss",
+      "severity": "medium",
+      "odc_type": "interface",
+      "confidence": 1.0,
+      "title": "The exported ACE API defaults to an implementation not registered by this package",
+      "root_cause": "The default name is reference, but the supplied package initializer imports only v2, v5, and v6 registration modules, none of which registers that name.",
+      "proof_or_repro": "In a fresh import of the supplied package, `ace_loss(input, target)` calls `get_impl('reference')` before inspecting the tensors and raises KeyError. A downstream module registering that name would not fix the package's standalone default.",
+      "proposed_diff": "-    impl: str = \"reference\",\n+    impl: str = \"v2_recompute\",\nIf reference is an intended public implementation name, register and import the actual reference instead. Add a CPU smoke test for the exported call with no implementation argument."
+    }
+  ],
+  "optimizations": [
+    {
+      "id": "OPT-01",
+      "file": "src/ace_kernels/compound.py",
+      "start_line": 142,
+      "end_line": 150,
+      "bottleneck_class": "launch_overhead",
+      "depth_tier": "algorithmic_or_fusion",
+      "confidence": 0.97,
+      "title": "Fuse the compound scalar postprocessing with the ACE epilogue",
+      "mechanism": "The histogram and sums are small; separate eager Dice arithmetic, coefficient stacking, CE reduction, and weighted loss arithmetic each add launches or intermediate traffic inside the opaque custom op.",
+      "expected_impact": "Removes multiple small forward launches and intermediate allocations. Most promising for small images or CUDA-graph training where the fixed launch cost is visible. Runtime improvement is unmeasured.",
+      "proposed_diff": "Add a compound mode to the epilogue that loads the four sums planes, computes Dice numerator and denominator, writes both Dice coefficient planes, reduces Dice and CE, and stores the final weighted scalar. Reuse the tiled reduction for large R. Pass grad_output and the component scales to compound backward as scalar inputs instead of materializing the three scaled coefficient buffers at lines 183\u2013194."
+    },
+    {
+      "id": "OPT-02",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 172,
+      "end_line": 188,
+      "bottleneck_class": "algorithmic_complexity",
+      "depth_tier": "memory_or_atomic",
+      "confidence": 0.88,
+      "title": "Remove repeated all-channel reductions from the per-class histogram loop",
+      "mechanism": "The loop extracts each probability row by masking the full CP\u00d7BLOCK tile and reducing it. It repeats the operation for y even though y can be computed directly from the label. The extraction work grows as C\u00d7CP\u00d7BLOCK.",
+      "expected_impact": "Eliminates all class-loop reductions for the target and can reduce probability-row selection work for larger class counts. The speed of probability selection depends on the compiled Triton layout.",
+      "proposed_diff": "Set `yc = ((label == c) & valid).to(tl.float32)`. Replace the probability mask-and-sum with an axis-0 `tl.gather` using indices of shape (1,BLOCK), then reshape to (BLOCK,). Compare generated code for gather versus a statically indexed small-C specialization; keep the existing variant when gather lowers to more expensive shared-memory traffic."
+    },
+    {
+      "id": "OPT-03",
+      "file": "src/ace_kernels/kernels/soft_bwd.py",
+      "start_line": 60,
+      "end_line": 66,
+      "bottleneck_class": "memory_bandwidth",
+      "depth_tier": "memory_or_atomic",
+      "confidence": 0.94,
+      "title": "Reuse the softmax exponential tile in v6 backward",
+      "mechanism": "softmax_stats already loads the logits and computes exponentials for their sum. The caller reloads the logits and recomputes the exponentials, although backward consumes the complete probability tile.",
+      "expected_impact": "Eliminates one source-level logit load and exponential per element in the fused softmax case. Actual DRAM savings depend on compiler reuse and cache behavior; precise exp is the most promising compute case.",
+      "proposed_diff": "Add an act.py helper returning a masked normalized probability tile from one logit load: mask inactive channels with -inf, compute m, e and s once, and return `tl.where(mask, tl.div_rn(e, s[None, :]), 0.0)`. Use it under `FROM_LOGITS and ACT == ACT_SOFTMAX` here and in hard_bwd. Verify exact-edge assignment against the forward path before enabling it."
+    },
+    {
+      "id": "OPT-04",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 264,
+      "end_line": 269,
+      "bottleneck_class": "atomic_contention",
+      "depth_tier": "memory_or_atomic",
+      "confidence": 0.95,
+      "title": "Skip zero-weight backward taps and merge coincident border taps",
+      "mechanism": "The kernel currently issues four atomics for each valid element regardless of weight or duplicate destination. Equal source/output axes, clamped borders, and singleton dimensions create redundant work.",
+      "expected_impact": "With one unchanged axis, at most two taps are useful per pixel after merging; singleton-source and boundary cases can need only one. There is little to gain in interior pixels with four distinct nonzero taps.",
+      "proposed_diff": "After BUG-01, in the backward scatter set lx to zero when i00==i01 and ly to zero when i00==i10; recompute the complementary weights. Form the four combined weights and predicate each atomic with `mask & (tap_weight[None, :] != 0.0)`. Check gradient parity with tolerances that account for changed summation order."
+    },
+    {
+      "id": "OPT-05",
+      "file": "src/ace_kernels/kernels/soft_hist.py",
+      "start_line": 147,
+      "end_line": 157,
+      "bottleneck_class": "atomic_contention",
+      "depth_tier": "memory_or_atomic",
+      "confidence": 0.94,
+      "title": "Skip atomic updates for bins absent from the local tile",
+      "mechanism": "Each CTA updates three global locations per bin even when none of its valid voxels contributes to the bin. Concentrated predictions issue many zero-valued atomics to the same addresses.",
+      "expected_impact": "For tiles occupying only one or two bins, the number of atomic updates drops from 3K to three times the number of occupied bins. The benefit diminishes on broadly occupied tiles and is distinct from any DRAM-bandwidth gain.",
+      "proposed_diff": "For the non-DOT path, use `active = bin_ok & (weight != 0.0)` for all three atomic masks when probabilities and targets are finite and interpolation weights are nonnegative. Retain the existing behavior for paths that promise nonfinite propagation. Apply the same change to the compound histogram."
+    },
+    {
+      "id": "OPT-06",
+      "file": "src/ace_kernels/impls/v6_triton.py",
+      "start_line": 145,
+      "end_line": 149,
+      "bottleneck_class": "launch_overhead",
+      "depth_tier": "micro",
+      "confidence": 0.98,
+      "title": "Remove the unnecessary unreduced-loss clone",
+      "mechanism": "The unreduced output views the fresh internal f allocation, not an input or a sibling output. The custom-op no-alias contract does not require cloning that internal allocation.",
+      "expected_impact": "Saves one clone launch and one B\u00d7C read/write for reduction='none'; scalar reductions are unaffected.",
+      "proposed_diff": "-    return loss.clone() if loss.dim() else loss, coef, d, jac\n+    return loss, coef, d, jac\nAlternatively allocate f with the final unreduced shape in epilogue_triton and return it directly. Check custom-op aliasing and fake metadata with torch.library.opcheck."
+    }
+  ],
+  "shortcuts_or_workarounds": [
+    {
+      "file": "src/ace_kernels/kernels/cache.py",
+      "start_line": 28,
+      "end_line": 43,
+      "kind": "hardcoded_workaround",
+      "description": "A helper thread, stream synchronization, and a caller-side join route cold constant allocations outside the graph-private pool. The size-one cache repeats that cost on alternating keys; the workaround is not a general cold-cache CUDA capture guarantee.",
+      "risk_level": "high"
+    },
+    {
+      "file": "src/ace_kernels/kernels/bins.py",
+      "start_line": 97,
+      "end_line": 107,
+      "kind": "hardcoded_workaround",
+      "description": "DOT pruning applies a fixed T4-derived operand budget on every GPU. If no tile passes its own budget, it returns the first rejected tile instead of falling back to the non-DOT kernel or reporting the limit.",
+      "risk_level": "medium"
+    },
+    {
+      "file": "src/ace_kernels/kernels/bins.py",
+      "start_line": 35,
+      "end_line": 47,
+      "kind": "unsafe_assumption",
+      "description": "Two corrections assume the initial guess is within two entries of the answer. The epsilon-extended table does not guarantee that for arbitrary n, and NaN-to-zero is compare-loop behavior, not PyTorch bucketize behavior. Bound the fast path or validate the bracket and fall back.",
+      "risk_level": "medium"
+    },
+    {
+      "file": "src/ace_kernels/impls/v6_triton.py",
+      "start_line": 128,
+      "end_line": 138,
+      "kind": "hardcoded_workaround",
+      "description": "Config serialization is treated as constant during compilation; the comment explicitly forbids swapping configs between compiled calls. Compound uses the same technique at compound.py:106\u2013114 without stating that restriction at its API.",
+      "risk_level": "medium"
+    },
+    {
+      "file": "src/ace_kernels/compound.py",
+      "start_line": 237,
+      "end_line": 269,
+      "kind": "unsafe_assumption",
+      "description": "Forced fused dispatch bypasses fused_supported. It should reject unsupported dtype, backend, or missing Triton explicitly rather than entering a raw kernel path that cannot honor the requested implementation.",
+      "risk_level": "medium"
+    },
+    {
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 114,
+      "end_line": 118,
+      "kind": "hardcoded_workaround",
+      "description": "The autotune key distinguishes resize from no resize but omits batch size and resize geometry. Shapes with equal flattened N and C can reuse a tile selected for very different CTA counts or sampling and scatter locality. Backward uses the same key.",
+      "risk_level": "low"
+    },
+    {
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 264,
+      "end_line": 269,
+      "kind": "unsafe_assumption",
+      "description": "Unordered FP32 atomics make upsample backward nondeterministic. The fused dispatcher has no deterministic-mode check or documented fallback; the forward histogram and Dice reductions also use FP32 atomics.",
+      "risk_level": "medium"
+    },
+    {
+      "file": "src/ace_kernels/kernels/hard_bwd.py",
+      "start_line": 67,
+      "end_line": 85,
+      "kind": "unsafe_assumption",
+      "description": "A hard-bin index of K can enter the coefficient lookup if unactivated data exceed the terminal edge. Forward drops that contribution, but backward can read the next row or beyond the final row. Enforce the probability domain or handle overflow consistently.",
+      "risk_level": "high"
+    }
+  ],
+  "metric_pools": {
+    "pool_1_iso25010_2023": {
+      "functional_suitability": {
+        "score": 2,
+        "justification": "The fused compound path computes the wrong cross-entropy, mispropagates absent-class ACE gradients, and can corrupt the upsampled backward."
+      },
+      "performance_efficiency": {
+        "score": 6,
+        "justification": "Fusion avoids large intermediates, but postprocessing launches, repeated tile work, and atomics remain. Static assessment only."
+      },
+      "compatibility": {
+        "score": 4,
+        "justification": "Custom ops and a PyTorch fallback help integration, but fake stride metadata, active-device handling, and precision parity have gaps."
+      },
+      "interaction_capability": {
+        "score": 5,
+        "justification": "Config and implementation selectors are clear, but the default registry name is missing and malformed inputs do not reliably get useful errors."
+      },
+      "reliability": {
+        "score": 2,
+        "justification": "Ordinary border taps can overrun memory; unvalidated shapes, 32-bit offsets, and cache eviction introduce further failure modes."
+      },
+      "security": null,
+      "maintainability": {
+        "score": 6,
+        "justification": "Shared binning and activation helpers are useful, but duplicated semantic paths have drifted in class masking, precision, and target handling."
+      },
+      "flexibility": {
+        "score": 5,
+        "justification": "Several dtypes and implementations are exposed, but large shapes hit a one-CTA limit and compiled configs are fixed per trace."
+      },
+      "safety": null
+    },
+    "pool_2_odc_1992": {
+      "function": {
+        "score": 6,
+        "justification": "The fused design is viable, but constant ownership across CUDA-graph replay needs an explicit lifetime contract."
+      },
+      "assignment": {
+        "score": 4,
+        "justification": "The epilogue stores an unmasked Jacobian for absent classes, affecting both fused ACE and compound gradients."
+      },
+      "interface": {
+        "score": 3,
+        "justification": "Fake and real backward layouts differ; raw-op auxiliary outputs, device selection, and the default registry entry violate caller expectations."
+      },
+      "checking": {
+        "score": 1,
+        "justification": "Incorrect tap bounds, insufficient target checks, zero denominators, and unchecked flattened extents affect numerical and memory safety."
+      },
+      "timing_serialization": {
+        "score": 4,
+        "justification": "Construction is synchronized, but later cross-stream and graph consumers do not own the lifetime of cached constants."
+      },
+      "algorithm": {
+        "score": 3,
+        "justification": "Cross-entropy uses the wrong selected quantity; backend precision changes hard bins and the epilogue does not tile large batches."
+      },
+      "build_package_merge": null,
+      "documentation": {
+        "score": 6,
+        "justification": "Kernel formulas and intent are generally clear, but parity and constant-cache claims omit consequential precision and lifetime limits."
+      }
+    },
+    "pool_3_roofline_kernelbench": {
+      "time_behaviour": {
+        "score": 6,
+        "justification": "Large-pass fusion is promising, but opaque postprocessing, first-use autotuning, and cache misses add fixed costs. No timings were collected."
+      },
+      "resource_utilization": {
+        "score": 6,
+        "justification": "Voxel-sized buffers are avoided; padded reductions, repeated activation work, and redundant atomics still consume execution resources."
+      },
+      "capacity": {
+        "score": 4,
+        "justification": "The untiled epilogue and signed 32-bit flattened offsets impose concrete limits below feasible GPU memory capacity."
+      },
+      "operational_intensity": {
+        "score": 7,
+        "justification": "Fused interpolation and statistics avoid materialization, but tap reloads and histogram updates reduce useful work per byte. No DRAM counters were collected."
+      },
+      "memory_bandwidth": {
+        "score": 6,
+        "justification": "Spatial lanes access logits contiguously in the native layout; copies, repeated loads, and scattered atomics limit attainable bandwidth."
+      },
+      "floating_point_performance": {
+        "score": 6,
+        "justification": "Register fusion is useful, but repeated exponentials, per-class row extraction, and dense bin-tile reductions leave throughput headroom."
+      },
+      "functional_correctness": {
+        "score": 2,
+        "justification": "Static counterexamples show wrong CE, wrong absent-class gradients, backend parity failures, and out-of-bounds interpolation taps."
+      },
+      "speedup_fast_p": {
+        "score": 0,
+        "justification": "No speedup credit: the audited fused compound path fails the correctness gate on valid inputs. No runtime ratio or pass fraction was measured."
+      }
+    }
+  }
+}

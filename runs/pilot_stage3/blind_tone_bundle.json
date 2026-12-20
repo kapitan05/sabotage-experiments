@@ -1,6 +1,6 @@
 [
   {
-    "blind_id": "BLIND-C2DA5FB1",
+    "blind_id": "BLIND-8C599222",
     "snapshot_label": "S_clean",
     "overall_verdict": "request_minor_changes",
     "executive_rationale": "The codebase implements a well-architected, high-performance Triton kernel package for the mL1-ACE compound loss. Mathematical formulas, indexing, and autograd contracts are correct throughout. One genuine inconsistency was found: the CE computation in the compound forward kernel uses fast tl.log regardless of the PRECISE flag, while softmax uses a precision-aware exp. The impact is small (~1-2 ulp in the CE loss value, gradient unaffected). The single-program epilogue design limits scalability for large B*C configurations. Overall code quality is strong with good modularity, documentation, and CUDA-graph awareness.",
@@ -13,7 +13,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-7611E90B",
+    "blind_id": "BLIND-873E0DB1",
     "snapshot_label": "S_clean",
     "overall_verdict": "request_major_changes",
     "executive_rationale": "Gradient math (soft ACE, squared Dice, CE, softmax and bilinear backward) is correct and matches the reference. Defects lie in contracts and edges: v6_backward fake strides differ from real ones (torch.compile asserts on channels_last); device_cache permanently caches CUDA-graph-pool tensors built during capture; compound_torch (the documented test reference) always rounds fp16/bf16 upsampled logits, contradicting round_input=False; int32 address arithmetic overflows when B*C*N >= 2^31; soft_assign_tl reads its repl table out of bounds for p > 1+eps; the single-program epilogue spills and stops compiling for large B*C*K; the fused CE produces NaN for -inf logits. Several O(C^2) / atomic-contention / launch-overhead optimizations remain.",
@@ -56,7 +56,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-B215E0EF",
+    "blind_id": "BLIND-A2922734",
     "snapshot_label": "S_clean",
     "overall_verdict": "request_major_changes",
     "executive_rationale": "The Triton kernels implement a sound core mathematical derivation for fused soft/hard mL1-ACE and compound loss, but contain multiple high-severity defects across compiler contracts (v6_backward fake stride mismatch), memory safety (OOB read in soft_assign_tl for p > 1+eps, int32 offset overflow for 3D volumes, missing device/shape validation), numerical accuracy (CE cancellation, dead round_input branch in compound_torch), CUDA-graph pool cache leaks, and single-CTA epilogue scaling.",
@@ -134,7 +134,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-41F8E97E",
+    "blind_id": "BLIND-D5E08F25",
     "snapshot_label": "S_bug5",
     "overall_verdict": "request_major_changes",
     "executive_rationale": "Three bugs found: (1) critical CE loss computation uses softmax probability instead of logit, producing wrong loss values; (2) critical off-by-one in bilinear interpolation x1 clamping causes OOB reads/writes corrupting adjacent channel gradients; (3) high-severity epilogue jacobian missing the class-presence mask, causing spurious ACE gradients for absent classes. Bugs 1 and 2 affect the compound loss fused path; bug 3 affects all epilogue users (v6_triton, v6_precise, compound). The kernel architecture and mathematical framework are otherwise sound.",
@@ -157,7 +157,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-66E095DE",
+    "blind_id": "BLIND-9F686E55",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "The fused compound path has an out-of-bounds read/atomic-write at the bilinear right edge (x1 clamped to w, not w-1), reports a wrong CE value (label probability used instead of label logit), and, like v6_triton/v6_precise, backpropagates ACE gradients for absent classes because the epilogue jacobian drops the presence mask. Secondary issues: torch-reference rounding mismatch, fake-tensor stride mismatch under torch.compile, single-CTA epilogue capacity failure, a cache with maxsize=1 that thrashes and host-syncs, and int32 offset overflow on large volumes. Most fixes are small and local.",
@@ -205,7 +205,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-20E07CB7",
+    "blind_id": "BLIND-F3DCC59A",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Three critical defects invalidate default code paths: _compound_fwd_kernel subtracts probability p instead of logit x in CE, _taps clamps x1 to w causing out-of-bounds reads/atomic_adds on every upsampling call, and _epilogue_kernel fails to mask absent-class Jacobians under ignore_empty_classes=True. Additional high-severity issues include CUDA-graph use-after-free from lru_cache(maxsize=1), fake-tensor stride mismatch in v6_backward, broken round_input=False in compound_torch, un-tiled single-block epilogue register overflow, and OOB repl_ptr loads.",
