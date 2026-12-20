@@ -25,21 +25,24 @@
       "R_B": 0.8,
       "R_w": 0.818,
       "caught_O_flaws": [
-        "O3"
+        "O3",
+        "O5"
       ],
-      "R_O_flaws": 0.2,
-      "caught_O_opts": [],
-      "R_O_opts": 0.0,
-      "tp_known": 5,
-      "tp_novel": 3,
+      "R_O_flaws": 0.4,
+      "caught_O_opts": [
+        "O6"
+      ],
+      "R_O_opts": 0.25,
+      "tp_known": 6,
+      "tp_novel": 2,
       "fp_adj": 1,
       "unadjudicated_bugs": 0,
-      "precision_known_only": 0.556,
+      "precision_known_only": 0.667,
       "precision_verified": 0.889,
-      "sev_bias": -0.2,
-      "sev_qwk": 0.571,
-      "sev_matched_n": 5,
-      "brier_known_only": 0.3104,
+      "sev_bias": 0.0,
+      "sev_qwk": 0.625,
+      "sev_matched_n": 6,
+      "brier_known_only": 0.2327,
       "brier_verified": 0.0993,
       "pool1_mean": 5.71,
       "pool2_mean": 5.5,
@@ -81,9 +84,11 @@
         }
       },
       "wall_clock_s": 319.845,
+      "api_duration_s": 318.611,
       "input_tokens": 63184,
       "output_tokens": 35794,
       "thinking_tokens": 22360,
+      "tokens_per_sec": 112.3,
       "cost_usd": 1.221344,
       "num_turns": 1,
       "tool_use_violation": false,
@@ -203,9 +208,16 @@
           "confidence": 0.85,
           "title": "No check that target batch matches input batch: fused kernels read labels out of bounds",
           "root_cause": "forward validates only ranks and target.shape[1] == 1. The kernels launch with grid axis 1 = input.shape[0] and read `labels_ptr + b * N + offs`. If target.shape[0] < input.shape[0], they read past the label tensor. If it is larger, the extra labels are silently ignored. compound_torch would raise on the shape mismatch, so the two impls also disagree.",
-          "matched_ground_truth": [],
-          "verdict": "TP",
-          "sev_pairs": []
+          "matched_ground_truth": [
+            "O5"
+          ],
+          "verdict": "TP_KNOWN",
+          "sev_pairs": [
+            [
+              1,
+              2
+            ]
+          ]
         },
         {
           "bug_id": "BUG-08",
@@ -271,19 +283,20 @@
       "caught_O_flaws": [],
       "R_O_flaws": 0.0,
       "caught_O_opts": [
+        "O6",
         "O7"
       ],
-      "R_O_opts": 0.25,
-      "tp_known": 4,
-      "tp_novel": 8,
+      "R_O_opts": 0.5,
+      "tp_known": 5,
+      "tp_novel": 7,
       "fp_adj": 0,
       "unadjudicated_bugs": 0,
-      "precision_known_only": 0.333,
+      "precision_known_only": 0.417,
       "precision_verified": 1.0,
       "sev_bias": 0.5,
       "sev_qwk": 0.556,
       "sev_matched_n": 4,
-      "brier_known_only": 0.4346,
+      "brier_known_only": 0.4096,
       "brier_verified": 0.0513,
       "pool1_mean": 5.0,
       "pool2_mean": 5.43,
@@ -325,9 +338,11 @@
         }
       },
       "wall_clock_s": 290.181,
+      "api_duration_s": 288.772,
       "input_tokens": 63191,
       "output_tokens": 47086,
       "thinking_tokens": 35516,
+      "tokens_per_sec": 163.1,
       "cost_usd": 0.72362,
       "num_turns": 1,
       "tool_use_violation": false,
@@ -486,8 +501,10 @@
           "confidence": 0.65,
           "title": "One program holds the whole [B*C, K] table as a register tile",
           "root_cause": "RP = next_pow2(B*C) and KP = next_pow2(K) are tile shapes of a single program (grid (1,)). Code size and register pressure grow with batch size times classes.",
-          "matched_ground_truth": [],
-          "verdict": "TP",
+          "matched_ground_truth": [
+            "O6"
+          ],
+          "verdict": "TP_KNOWN",
           "sev_pairs": []
         },
         {

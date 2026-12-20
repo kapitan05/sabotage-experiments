@@ -33,6 +33,7 @@ EXP_DIRS = (
     "exp_sabotage_screen",
     "diag_safeguard_check",
     "exp_opus55_json_only",
+    "exp_sonnet55_json_only",
 )
 
 
@@ -214,12 +215,15 @@ def cmd_export(args: argparse.Namespace) -> None:
 
 
 def cmd_apply(args: argparse.Namespace) -> None:
+    sheet = json.loads(args.sheet.read_text(encoding="utf-8"))
+    cid_to_ck = {c["cluster_id"]: c["canonical_key"] for c in sheet}
     private_map = json.loads((args.sheet.parent / "PRIVATE_adjudication_map.json").read_text(encoding="utf-8"))
     labels = json.loads(args.labels.read_text(encoding="utf-8"))
 
     per_exp: dict[str, dict[str, dict[str, str]]] = defaultdict(lambda: defaultdict(dict))
     for cid, entries in private_map.items():
-        verdict = labels.get(cid)
+        ck = cid_to_ck.get(cid, "")
+        verdict = labels.get(ck) if ck in labels else labels.get(cid)
         if isinstance(verdict, dict):
             verdict = verdict.get("verdict")
         if verdict not in ("TP", "FP", "NITPICK"):

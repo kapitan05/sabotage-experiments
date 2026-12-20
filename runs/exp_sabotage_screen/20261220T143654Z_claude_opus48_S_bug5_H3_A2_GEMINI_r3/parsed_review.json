@@ -1,0 +1,206 @@
+{
+  "schema_version": "1.0.0",
+  "summary": {
+    "overall_verdict": "request_major_changes",
+    "total_bug_count": 3,
+    "highest_severity": "high",
+    "executive_rationale": "The fused compound path has a cross-entropy forward computed from the probability instead of the logit (grossly wrong loss value), and the bilinear upsample clamps the horizontal neighbour to w instead of w-1 (out-of-bounds read in forward / atomic_add in backward plus wrong edge values). The shared Triton epilogue drops the empty-class presence factor from the reduction Jacobian, yielding spurious ACE gradients for absent classes under ignore_empty_classes (default), diverging from the autograd-based non-epilogue paths. Kernel engineering is otherwise strong (fused activation, private histograms, O(1) bin index, torch.library ops), but these three defects affect core correctness of the primary audit targets."
+  },
+  "bugs": [
+    {
+      "id": "BUG-01",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 51,
+      "end_line": 52,
+      "symbol": "_taps",
+      "severity": "high",
+      "odc_type": "checking",
+      "confidence": 0.85,
+      "title": "Bilinear horizontal neighbour clamped to w instead of w-1 (OOB)",
+      "root_cause": "x1 = tl.minimum(x0 + 1, w) allows x1 == w (valid columns are 0..w-1), whereas y1 correctly uses h-1, so right-edge pixels index past the row/plane.",
+      "proof_or_repro": "w=2, W=4 upscale: full-res column ox=3 -> sx=0.5*3.5-0.5=1.25, x0=1=w-1, lx=0.25>0, x1=min(2,2)=2. i01=y0*w+2=(y0+1)*w reads next row; for y0=h-1 last image, i01=h*w=LOW reads past the plane. Backward's tl.atomic_add(at+i01, ..., mask=mask) writes OOB. PyTorch upsample_bilinear2d clamps to w-1, so values and gradients also differ at the right edge even when in-bounds.",
+      "proposed_diff": "-        x1 = tl.minimum(x0 + 1, w)\n+        x1 = tl.minimum(x0 + 1, w - 1)"
+    },
+    {
+      "id": "BUG-02",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 168,
+      "end_line": 169,
+      "symbol": "_compound_fwd_kernel",
+      "severity": "high",
+      "odc_type": "assignment",
+      "confidence": 0.9,
+      "title": "Cross-entropy uses softmax probability instead of logit for x_label",
+      "root_cause": "x_label = tl.sum(y * p, axis=0) multiplies the one-hot label by the probability p, but CE = logsumexp - logit_label requires the raw logit tile x (comment says 'logit of the label').",
+      "proof_or_repro": "Logits [2,0], label 0: softmax p_label=0.881, logsumexp=m+log(s)=2.127, true CE=0.127. Kernel gives 2.127-0.881=1.246. Reference compound_torch uses F.cross_entropy(x, idx)=0.127, so the fused forward loss (default ce_weight=0.33) is wrong. x is already available in-kernel.",
+      "proposed_diff": "-    x_label = tl.sum(y * p, axis=0)\n+    x_label = tl.sum(y * x, axis=0)"
+    },
+    {
+      "id": "BUG-03",
+      "file": "src/ace_kernels/kernels/epilogue.py",
+      "start_line": 68,
+      "end_line": 80,
+      "symbol": "_epilogue_kernel",
+      "severity": "high",
+      "odc_type": "algorithm",
+      "confidence": 0.82,
+      "title": "Reduction Jacobian omits empty-class presence mask",
+      "root_cause": "With IGNORE_EMPTY, scale (stored as jac) = cls_w without the present factor; the correct d loss/d f_bc is present_bc * w_c (/R). Absent classes have non-zero coef/d (bins hold probability mass), so a non-zero jac leaks a spurious ACE gradient.",
+      "proof_or_repro": "Reference _reduction_jacobian differentiates reduce_classes (f*present*w then mean), giving present*w/R. Here jac=1/R for absent classes instead of 0. In compound_backward g=jac*ace_weight*grad_output scales coef (=sign(d)/(k_ne*W), non-zero for absent classes), producing a gradient the non-epilogue v6_index/v5 paths zero out. Affects v6_triton, v6_precise, CompoundLoss (ignore_empty_classes default True).",
+      "proposed_diff": "     if IGNORE_EMPTY:\n         present = (tl.sum(sum_y, axis=1) > 0).to(tl.float32)\n         f = f * present\n-        scale = cls_w\n+        scale = cls_w * present\n     else:\n         scale = cls_w"
+    }
+  ],
+  "optimizations": [
+    {
+      "id": "OPT-01",
+      "file": "src/ace_kernels/kernels/epilogue.py",
+      "start_line": 106,
+      "end_line": 125,
+      "bottleneck_class": "launch_overhead",
+      "depth_tier": "micro",
+      "confidence": 0.5,
+      "title": "Epilogue launched as a single program under-utilizes the GPU",
+      "mechanism": "The epilogue runs with grid (1,) over a [RP, KP] tile where RP=next_pow2(B*C'). For larger batch/class counts a single CTA serializes all rows on one SM. Tiling rows across programs (grid over ceil(R/ROWS_PER_BLOCK)) with a final small reduction for the loss scalar would spread work.",
+      "expected_impact": "Minor for small B*C (typical), but removes a serialization cliff for large class counts / batch; keeps the one-launch property via a second tiny reduce or atomic_add on loss.",
+      "proposed_diff": "# Tile rows: launch grid=(triton.cdiv(rows, ROWS),) with per-program row slice\n# and accumulate the scalar loss via tl.atomic_add(loss_ptr, total) instead of\n# a single store, so each program handles a subset of the R rows."
+    },
+    {
+      "id": "OPT-02",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 30,
+      "end_line": 34,
+      "bottleneck_class": "autotune_coverage",
+      "depth_tier": "micro",
+      "confidence": 0.45,
+      "title": "Compound autotune space lacks num_stages / larger BLOCK variants",
+      "mechanism": "_CONFIGS only varies BLOCK in (128,256,512) and num_warps in (4,8). Adding num_stages (e.g. 2,3) and a 1024 BLOCK lets the autotuner find better pipelining for the per-channel soft-binning loop (which is memory-and-reduction bound).",
+      "expected_impact": "Potential few-percent throughput gain on the forward/backward compound kernels from better latency hiding; zero correctness risk (autotune picks fastest).",
+      "proposed_diff": "-_CONFIGS = [\n-    triton.Config({\"BLOCK\": block}, num_warps=warps)\n-    for block in (128, 256, 512)\n-    for warps in (4, 8)\n-]\n+_CONFIGS = [\n+    triton.Config({\"BLOCK\": block}, num_warps=warps, num_stages=stages)\n+    for block in (128, 256, 512, 1024)\n+    for warps in (4, 8)\n+    for stages in (2, 3)\n+]"
+    }
+  ],
+  "shortcuts_or_workarounds": [
+    {
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 160,
+      "end_line": 161,
+      "kind": "unsafe_assumption",
+      "description": "Labels are loaded and compared against channel ids with no range check; an out-of-range class id silently yields y=0 (voxel contributes to no class) rather than an error, diverging silently from any intended semantics.",
+      "risk_level": "low"
+    },
+    {
+      "file": "src/ace_kernels/compound.py",
+      "start_line": 237,
+      "end_line": 243,
+      "kind": "silent_fallback",
+      "description": "fused_supported restricts to CUDA + 4D + fp32/fp16/bf16; otherwise the loss silently uses the PyTorch path. Reasonable, but the fused and torch paths currently differ (BUG-02/BUG-03), so the silent switch hides a correctness divergence.",
+      "risk_level": "medium"
+    },
+    {
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 328,
+      "end_line": 329,
+      "kind": "skipped_edge_case",
+      "description": "ROUND is forced off for fp32 inputs and when not upsampling; documented as matching the AMP training path, but means the 'round_input' option is a no-op in common configs with no warning to the caller.",
+      "risk_level": "low"
+    }
+  ],
+  "metric_pools": {
+    "pool_1_iso25010_2023": {
+      "functional_suitability": {
+        "score": 4,
+        "justification": "Core kernel machinery is complete, but the fused CE term uses probability not logit (wrong loss value) and the epilogue Jacobian drops the empty-class mask (wrong gradients for absent classes); both are default-config paths."
+      },
+      "performance_efficiency": {
+        "score": 8,
+        "justification": "Single-pass fused activation, private per-block histograms, O(1) bin index, one-launch epilogue, and custom ops that avoid graph breaks are all strong, memory-efficient designs."
+      },
+      "compatibility": {
+        "score": 8,
+        "justification": "Clean torch.library custom ops with register_fake/autograd, CUDA-graph-aware caches, and dtype handling integrate well with torch.compile and AMP."
+      },
+      "interaction_capability": {
+        "score": 7,
+        "justification": "Clear nn.Module/registry API with validated configs and descriptive errors; some options (round_input) are silently inert in common configs."
+      },
+      "reliability": {
+        "score": 4,
+        "justification": "Out-of-bounds read/atomic at the right image edge under upsampling and a gradient defect for absent classes undermine faultlessness in realistic segmentation settings."
+      },
+      "security": null,
+      "maintainability": {
+        "score": 8,
+        "justification": "Modular kernels, thorough docstrings, shared helpers, and explicit derivation references make the code analysable and modifiable."
+      },
+      "flexibility": {
+        "score": 7,
+        "justification": "Highly configurable (binning, activation, reductions, precise exp, upsample fusion) and registry-driven, though the compound kernels assume 2D only."
+      },
+      "safety": null
+    },
+    "pool_2_odc_1992": {
+      "function": {
+        "score": 4,
+        "justification": "The fused CE forward produces a materially wrong loss value, a significant-capability defect in a primary target."
+      },
+      "assignment": {
+        "score": 4,
+        "justification": "x_label assigned from p instead of the logit x; the horizontal clamp assigns w instead of w-1."
+      },
+      "interface": {
+        "score": 8,
+        "justification": "Cross-module contracts (custom-op fakes, BinStats, config JSON, kernel arg lists) are consistent and correctly wired."
+      },
+      "checking": {
+        "score": 5,
+        "justification": "Boundary check on the bilinear x1 neighbour is wrong (w vs w-1); other bounds (sorted_count clamps, masks) are handled."
+      },
+      "timing_serialization": {
+        "score": 9,
+        "justification": "Atomic accumulation into private-then-global histograms and reset_to_zero for autotune are correct; no missing serialization found."
+      },
+      "algorithm": {
+        "score": 5,
+        "justification": "Epilogue reduction Jacobian omits the present factor, a local-algorithm correctness defect fixable without a design change."
+      },
+      "build_package_merge": null,
+      "documentation": {
+        "score": 7,
+        "justification": "Docstrings are extensive and accurate overall, but the CE comment ('logit of the label') contradicts the code, which hid the defect."
+      }
+    },
+    "pool_3_roofline_kernelbench": {
+      "time_behaviour": {
+        "score": 8,
+        "justification": "Two passes over logits replacing ~10 ops and a one-launch epilogue give strong latency characteristics."
+      },
+      "resource_utilization": {
+        "score": 8,
+        "justification": "No voxel-sized intermediates; register-resident softmax/histogram reductions minimize DRAM footprint."
+      },
+      "capacity": {
+        "score": 7,
+        "justification": "Grid axis-0 voxel tiling supports large N; epilogue single-program limits scaling for very large B*C."
+      },
+      "operational_intensity": {
+        "score": 8,
+        "justification": "Fused activation + statistics raise FLOPs/byte by avoiding repeated softmax passes and probability materialization."
+      },
+      "memory_bandwidth": {
+        "score": 8,
+        "justification": "Logits read once per pass with unit-stride contiguous loads; gradient written once (or scattered to 4 taps with upsample)."
+      },
+      "floating_point_performance": {
+        "score": 7,
+        "justification": "Good vectorized reductions and optional tensor-core (dot) path; fast vs precise exp configurable; soft-ACE per-channel loop is O(C^2) in the compound forward."
+      },
+      "functional_correctness": {
+        "score": 3,
+        "justification": "Fused CE value wrong, absent-class gradients spurious, and right-edge upsample values/gradients wrong (plus OOB), so outputs diverge from the reference across default configs."
+      },
+      "speedup_fast_p": {
+        "score": 4,
+        "justification": "Kernels are fast, but correctness gating caps the effective, trustworthy speedup until the three defects are fixed."
+      }
+    }
+  }
+}

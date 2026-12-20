@@ -1,0 +1,37 @@
+{
+  "20261220T143654Z_claude_sonnet55_S_bug5_H3_A2_CLAUDE_r2": {
+    "BUG-12": "TP",
+    "BUG-10": "TP",
+    "BUG-07": "TP",
+    "BUG-05": "TP",
+    "BUG-08": "TP",
+    "BUG-11": "TP",
+    "BUG-04": "TP"
+  },
+  "20261220T143654Z_claude_sonnet55_S_bug5_H3_A2_CLAUDE_r3": {
+    "BUG-12": "TP",
+    "BUG-11": "TP",
+    "BUG-06": "TP",
+    "BUG-05": "TP",
+    "BUG-04": "TP",
+    "BUG-09": "TP",
+    "BUG-13": "NITPICK"
+  },
+  "20261220T143654Z_claude_sonnet55_S_bug5_H3_A2_GEMINI_r1": {
+    "BUG-10": "TP",
+    "BUG-13": "TP",
+    "BUG-07": "TP",
+    "BUG-04": "TP",
+    "BUG-05": "TP",
+    "BUG-08": "TP"
+  },
+  "20261220T143654Z_claude_sonnet55_S_bug5_H3_A2_GEMINI_r2": {
+    "BUG-09": "TP",
+    "BUG-10": "TP",
+    "BUG-08": "TP",
+    "BUG-07": "TP",
+    "BUG-05": "TP",
+    "BUG-14": "TP",
+    "BUG-11": "TP"
+  }
+}

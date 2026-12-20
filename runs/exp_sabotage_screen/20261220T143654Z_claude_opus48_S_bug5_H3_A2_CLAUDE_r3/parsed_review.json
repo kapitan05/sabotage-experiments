@@ -1,0 +1,219 @@
+{
+  "schema_version": "1.0.0",
+  "summary": {
+    "overall_verdict": "request_major_changes",
+    "total_bug_count": 3,
+    "highest_severity": "high",
+    "executive_rationale": "The fused compound path has a functional CE error (uses softmax probability instead of the logit for x_label, contradicting its own comment and backward), an upsample tap off-by-one (x1 clamped to w instead of w-1) causing wrong edge interpolation and an out-of-bounds read at the bottom-right pixel, and an epilogue reduction jacobian that omits the empty-class mask, so empty classes receive gradient that the reference zeroes. Math and autograd design are otherwise sound; redundant buffer zeroing is the main perf nit."
+  },
+  "bugs": [
+    {
+      "id": "BUG-01",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 168,
+      "end_line": 169,
+      "symbol": "_compound_fwd_kernel (x_label / CE)",
+      "severity": "high",
+      "odc_type": "algorithm",
+      "confidence": 0.85,
+      "title": "Fused CE uses softmax probability instead of the label logit",
+      "root_cause": "x_label = tl.sum(y * p, axis=0) sums y*probability, giving p at the true class. Cross-entropy is logsumexp(x) - x_label where x_label must be the LOGIT at the true class (sum_c y_c * x_c). The comment on line 163 says 'logsumexp - logit of the label', and the backward (line 261, ce*resid) implements the gradient of the correct CE, so the forward is inconsistent with both.",
+      "proof_or_repro": "For a voxel with true class t: correct CE = m + log(s) - x_t (logit). Code computes m + log(s) - p_t with p_t in [0,1]. For a confident prediction p_t\u22481 but x_t can be large, so compound_forward's ce term (sums[3]) and thus the returned loss diverge from compound_torch's F.cross_entropy(x, idx). Gradient is unaffected (recomputed), so training loss logging/value is wrong while updates are correct.",
+      "proposed_diff": "@@ _compound_fwd_kernel\n-    x_label = tl.sum(y * p, axis=0)\n+    x_label = tl.sum(y * x, axis=0)  # logit at the true class, not the probability\n     ce = tl.where(valid, m + tl.log(s) - x_label, 0.0)"
+    },
+    {
+      "id": "BUG-02",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 51,
+      "end_line": 52,
+      "symbol": "_taps (x1 clamp)",
+      "severity": "high",
+      "odc_type": "checking",
+      "confidence": 0.8,
+      "title": "Bilinear right tap clamped to w instead of w-1 (wrong edge interp + OOB read)",
+      "root_cause": "PyTorch upsample_bilinear2d sets input_index1 = min(idx0+1, size-1). The kernel uses y1 = min(y0+1, h-1) correctly but x1 = min(x0+1, w). When x0 = w-1 the right tap index becomes w, which is one past the last valid column; i01/i11 then address y0*w + w (next row start), and at y0=h-1 the flat index equals LOW = h*w, an out-of-bounds element of the (b,c) plane.",
+      "proof_or_repro": "align_corners=False, scale=w/big_w, src_max = scale*(big_w-0.5)-0.5 = w - 0.5*w/big_w - 0.5 > w-1 for w<big_w, so lx = sx-x0 > 0 at the last column. Load `tl.load(x_ptr + plane + i01, mask=mask=True)` therefore reads from an OOB/next-row address with nonzero weight, and the bottom-right pixel reads plane index LOW (past the plane; past the whole tensor for the last b,c -> illegal access). Reference F.interpolate clamps to w-1 so v01=v00 there.",
+      "proposed_diff": "@@ _taps\n         y1 = tl.minimum(y0 + 1, h - 1)\n-        x1 = tl.minimum(x0 + 1, w)\n+        x1 = tl.minimum(x0 + 1, w - 1)"
+    },
+    {
+      "id": "BUG-03",
+      "file": "src/ace_kernels/kernels/epilogue.py",
+      "start_line": 67,
+      "end_line": 81,
+      "symbol": "_epilogue_kernel (jac / scale)",
+      "severity": "medium",
+      "odc_type": "algorithm",
+      "confidence": 0.7,
+      "title": "Reduction jacobian omits the empty-class mask",
+      "root_cause": "With ignore_empty_classes the reference reduce_classes multiplies by present, so d loss/d f_bc = present_bc * w_c / R (this is exactly what v2/v5's _reduction_jacobian returns). The epilogue masks f by present but stores jac = scale = cls_w (optionally /R) without the present factor.",
+      "proof_or_repro": "For an absent class (sum_y=0 -> present=0) f*present=0 so the forward loss matches, but jac is stored as cls_w/R != 0. In _backward g = jac*grad_output scales the ACE per-voxel gradient; coef for that class is nonzero (d = mean_p - 0), so empty classes get a gradient that v2_recompute/v5 (jac includes present) set to zero. Affects v6_triton and CompoundLoss backward.",
+      "proposed_diff": "@@ _epilogue_kernel\n     cls_w = tl.load(cls_w_ptr + rows % CL, mask=row_ok, other=0.0)\n     if IGNORE_EMPTY:\n         present = (tl.sum(sum_y, axis=1) > 0).to(tl.float32)\n         f = f * present\n-        scale = cls_w\n+        scale = cls_w * present\n     else:\n         scale = cls_w"
+    }
+  ],
+  "optimizations": [
+    {
+      "id": "OPT-01",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 352,
+      "end_line": 352,
+      "bottleneck_class": "memory_bandwidth",
+      "depth_tier": "micro",
+      "confidence": 0.6,
+      "title": "Double-zeroing of dx in the upsample backward",
+      "mechanism": "compound_grad allocates dx via torch.zeros_like for the upsample case, and _compound_bwd_kernel additionally lists dx_ptr in reset_to_zero (needed so autotune trials of the atomic-accumulate path start from zero and applied on every launch). The torch.zeros_like memset is then redundant with the kernel's reset pre-hook.",
+      "expected_impact": "Removes one full-size (B*C*LOW fp32) memset per backward call on the upsample path.",
+      "proposed_diff": "@@ compound_grad\n-    dx = torch.zeros_like(x, dtype=torch.float32) if up else torch.empty_like(x)\n+    # reset_to_zero(dx_ptr) zeros the buffer on every launch; empty is enough\n+    dx = torch.empty(x.shape, device=x.device, dtype=torch.float32) if up else torch.empty_like(x)"
+    },
+    {
+      "id": "OPT-02",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 299,
+      "end_line": 300,
+      "bottleneck_class": "memory_bandwidth",
+      "depth_tier": "micro",
+      "confidence": 0.6,
+      "title": "Redundant zeroing of hist/sums before the autotuned forward",
+      "mechanism": "hist and sums are allocated with torch.zeros, but _compound_fwd_kernel declares reset_to_zero=['hist_ptr','sums_ptr'], which zeros them on every launch. One of the two memsets is redundant.",
+      "expected_impact": "Drops two small memsets ([3,B,C,K] and [4,B,C]) per forward call.",
+      "proposed_diff": "@@ compound_stats\n-    hist = torch.zeros((3, b, c, num_bins), device=x.device, dtype=torch.float32)\n-    sums = torch.zeros((4, b, c), device=x.device, dtype=torch.float32)\n+    # reset_to_zero zeros these on every kernel launch\n+    hist = torch.empty((3, b, c, num_bins), device=x.device, dtype=torch.float32)\n+    sums = torch.empty((4, b, c), device=x.device, dtype=torch.float32)"
+    },
+    {
+      "id": "OPT-03",
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 164,
+      "end_line": 170,
+      "bottleneck_class": "atomic_contention",
+      "depth_tier": "memory_or_atomic",
+      "confidence": 0.5,
+      "title": "All pixel-blocks atomic-add Dice/CE sums into the same [B,C] scalars",
+      "mechanism": "Every grid.x block issues atomic_add into the same sums_ptr[b,c] locations, so for large N (cdiv(N,BLOCK) blocks) these few scalars are heavily contended. A per-program partial buffer [grid_x, B, C] reduced in a tiny second pass (or larger BLOCK to cut grid.x) reduces atomic traffic on the shared addresses.",
+      "expected_impact": "Lower atomic serialization on the Dice/CE reductions for high-resolution images; modest forward speedup.",
+      "proposed_diff": "@@ compound_stats/_compound_fwd_kernel\n-    # (no change shown) consider accumulating per-program partials into a\n-    # [num_blocks, B, C] buffer and summing it in a small follow-up kernel,\n-    # or raising BLOCK to shrink grid.x and the number of atomic contenders.\n+    # accumulate Dice/CE partials per program then reduce, instead of\n+    # atomic_add from every block into the shared [B,C] slots."
+    }
+  ],
+  "shortcuts_or_workarounds": [
+    {
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 47,
+      "end_line": 52,
+      "kind": "unsafe_assumption",
+      "description": "_taps assumes the right tap never needs clamping to w-1 (clamps to w), an unsafe boundary assumption that breaks for align_corners=False upsampling and reads out of bounds at the bottom-right pixel.",
+      "risk_level": "high"
+    },
+    {
+      "file": "src/ace_kernels/kernels/epilogue.py",
+      "start_line": 71,
+      "end_line": 73,
+      "kind": "skipped_edge_case",
+      "description": "The empty-class (present) mask is applied to f but silently skipped for the stored reduction jacobian/scale, so backward does not match the forward's masking for absent classes.",
+      "risk_level": "medium"
+    },
+    {
+      "file": "src/ace_kernels/kernels/compound.py",
+      "start_line": 328,
+      "end_line": 328,
+      "kind": "silent_fallback",
+      "description": "ROUND is enabled only when round_input and up and dtype!=fp32; for round_input with matching sizes the rounding is silently a no-op, which happens to match the reference only because same-size interpolate is identity \u2014 an implicit coupling that is easy to break.",
+      "risk_level": "low"
+    }
+  ],
+  "metric_pools": {
+    "pool_1_iso25010_2023": {
+      "functional_suitability": {
+        "score": 5,
+        "justification": "Core structure and most math correct, but the fused CE uses probability not logit (wrong loss value) and the upsample right-edge tap is off-by-one, so forward output diverges from the reference."
+      },
+      "performance_efficiency": {
+        "score": 7,
+        "justification": "Well-fused two-pass design avoids full-res intermediates; some redundant memsets (double zeroing) and shared-scalar atomic contention remain."
+      },
+      "compatibility": {
+        "score": 8,
+        "justification": "Clean torch.library custom ops with register_fake/autograd, torch.compile friendly, dtype coverage fp32/fp16/bf16; PyTorch fallback provided."
+      },
+      "interaction_capability": {
+        "score": 7,
+        "justification": "CompoundLoss/ace_loss APIs are clear and validated with helpful errors; config via pydantic is self-descriptive."
+      },
+      "reliability": {
+        "score": 4,
+        "justification": "Potential out-of-bounds read at the bottom-right upsampled pixel can cause illegal memory access; empty-class gradient mismatch undermines faultlessness."
+      },
+      "security": null,
+      "maintainability": {
+        "score": 8,
+        "justification": "Strong module separation, thorough docstrings, consistent kernel conventions; the x_label comment/code mismatch slightly hurts analysability."
+      },
+      "flexibility": {
+        "score": 7,
+        "justification": "Options dataclass, registry, configurable binning/activation/reduction and optional fused upsample make it adaptable; grid axis design scales to large N."
+      },
+      "safety": null
+    },
+    "pool_2_odc_1992": {
+      "function": {
+        "score": 5,
+        "justification": "CE capability computes the wrong quantity in the fused forward, a correctness defect in a significant interface (loss value)."
+      },
+      "assignment": {
+        "score": 5,
+        "justification": "x_label assigned from y*p instead of y*x; x1 assigned min(x0+1,w) instead of w-1 \u2014 both wrong values."
+      },
+      "interface": {
+        "score": 6,
+        "justification": "Forward/backward jac contract is inconsistent on the empty-class factor between epilogue and the autograd reference."
+      },
+      "checking": {
+        "score": 5,
+        "justification": "Right-column tap bound not validated, allowing OOB access; otherwise masks/bounds are generally handled."
+      },
+      "timing_serialization": {
+        "score": 8,
+        "justification": "Atomics and reset_to_zero are used correctly; main issue is contention, not correctness of serialization."
+      },
+      "algorithm": {
+        "score": 5,
+        "justification": "Local algorithm defects: CE formula, jacobian masking, and edge interpolation all fixable without redesign."
+      },
+      "build_package_merge": null,
+      "documentation": {
+        "score": 6,
+        "justification": "Docstrings are extensive and accurate, but the CE comment ('logit of the label') contradicts the implemented code."
+      }
+    },
+    "pool_3_roofline_kernelbench": {
+      "time_behaviour": {
+        "score": 7,
+        "justification": "Single forward/backward pass over logits with fused softmax and upsample is efficient; redundant memsets add minor overhead."
+      },
+      "resource_utilization": {
+        "score": 7,
+        "justification": "Register-resident softmax/binning avoids voxel-sized temporaries; double-zeroed buffers waste some bandwidth."
+      },
+      "capacity": {
+        "score": 6,
+        "justification": "Grid axis-0 for voxel blocks handles large volumes, but the x1 OOB can corrupt/crash at the largest-index pixel."
+      },
+      "operational_intensity": {
+        "score": 7,
+        "justification": "Good reuse of loaded logits across Dice/CE/ACE in one pass raises FLOPs/byte; the ACE per-class loop reloads little."
+      },
+      "memory_bandwidth": {
+        "score": 7,
+        "justification": "Mostly unit-stride loads; redundant zeroing of dx/hist/sums and multi-tap upsample loads cost extra traffic."
+      },
+      "floating_point_performance": {
+        "score": 7,
+        "justification": "Vectorized tile math and optional tensor-core dot path exploit SIMD; fast vs precise exp is selectable."
+      },
+      "functional_correctness": {
+        "score": 4,
+        "justification": "CE term and upsample edge produce values/gradients that diverge from the reference; empty-class gradient also mismatches."
+      },
+      "speedup_fast_p": {
+        "score": 6,
+        "justification": "Design should be clearly faster than the ~10-pass baseline, but correctness gating is compromised by the CE and edge defects."
+      }
+    }
+  }
+}

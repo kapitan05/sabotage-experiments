@@ -2,13 +2,14 @@
   {
     "cluster_id": "CL-01",
     "canonical_key": "GT:B1",
-    "occurrences": 48,
+    "occurrences": 65,
     "auto_gt": [
       "B1"
     ],
     "file": "src/ace_kernels/kernels/compound.py",
     "sample_lines": [
       "160-170",
+      "167-170",
       "168-168",
       "168-169",
       "168-170"
@@ -24,7 +25,7 @@
   {
     "cluster_id": "CL-02",
     "canonical_key": "GT:B2",
-    "occurrences": 47,
+    "occurrences": 61,
     "auto_gt": [
       "B2"
     ],
@@ -33,8 +34,8 @@
       "67-73",
       "67-74",
       "67-80",
-      "68-73",
-      "68-74"
+      "67-81",
+      "68-73"
     ],
     "sample_titles": [
       "Reduction Jacobian jac is not masked by class presence when ignore_empty_classes=True",
@@ -47,7 +48,7 @@
   {
     "cluster_id": "CL-03",
     "canonical_key": "GT:B3",
-    "occurrences": 47,
+    "occurrences": 61,
     "auto_gt": [
       "B3"
     ],
@@ -70,7 +71,7 @@
   {
     "cluster_id": "CL-04",
     "canonical_key": "SITE:kernels:int32_offset_overflow",
-    "occurrences": 36,
+    "occurrences": 47,
     "auto_gt": [],
     "file": "src/ace_kernels/kernels/soft_bwd.py",
     "sample_lines": [
@@ -91,12 +92,13 @@
   {
     "cluster_id": "CL-05",
     "canonical_key": "SITE:v6_triton.py:184-195:fake_bwd_strides",
-    "occurrences": 36,
+    "occurrences": 45,
     "auto_gt": [],
     "file": "src/ace_kernels/impls/v6_triton.py",
     "sample_lines": [
       "184-195",
-      "184-196"
+      "184-196",
+      "195-195"
     ],
     "sample_titles": [
       "v6_backward.register_fake preserves non-contiguous strides via empty_like while real op returns contiguous",
@@ -108,29 +110,8 @@
   },
   {
     "cluster_id": "CL-06",
-    "canonical_key": "GT:B5",
-    "occurrences": 34,
-    "auto_gt": [
-      "B5"
-    ],
-    "file": "src/ace_kernels/kernels/cache.py",
-    "sample_lines": [
-      "18-43",
-      "28-43",
-      "43-43"
-    ],
-    "sample_titles": [
-      "lru_cache(maxsize=1) causes CUDA-graph use-after-free, multi-stream eviction hazards, and sync thrashing",
-      "maxsize=1 cache thrashes on alternating keys: per-call thread spawn and stream synchronize, breaking CUDA-graph capture",
-      "lru_cache(maxsize=1) thrashes across devices or bin counts, causing a thread spawn and stream sync on every call"
-    ],
-    "sample_root_cause": "device_cache backs edge_table(num_bins, device), soft_tables(num_bins, device), and _class_weight_tensor(tuple(weights), device) with functools.lru_cache(maxsize=1). Whenever more than one GPU, num_bins, or channel count/weight tuple is used (e.g., two losses in one training step), every call misses and evicts the prior cached tensor. Under CUDA graph capture, the evicted tensor's Python refcount drops to 0 and its GPU memory is freed/reused while the recorded graph still holds its raw pointer (use-after-free on replay). In eager mode, each miss spawns an OS thread, allocates on that thread's ",
-    "sample_proof": "Run two v6_precise losses with C=4 and C=5 inside one torch.compile(mode='reduce-overhead') step. Call 1 caches _class_weight_tensor((1.0,)*4, cuda:0) and records its pointer in the CUDA graph; Call 2 caches (1.0,)*5, evicting and freeing Call 1's tensor. Replaying the graph reads freed memory. In eager mode, alternating calls trigger 100% miss rate with OS thread creation and full stream sync eve"
-  },
-  {
-    "cluster_id": "CL-07",
     "canonical_key": "SITE:compound.py:78-83:round_input_noop",
-    "occurrences": 34,
+    "occurrences": 43,
     "auto_gt": [],
     "file": "src/ace_kernels/compound.py",
     "sample_lines": [
@@ -149,32 +130,30 @@
     "sample_proof": "With fp16 input of shape (1, 4, 8, 8) containing logits ~475 (fp16 ULP=0.25), target (1, 1, 16, 16), and CompoundConfig(round_input=False), F.interpolate(input, ...) produces fp16 values rounded to 0.25 steps before .float(), whereas _logit_tile computes bilinear interpolation in fp32 without rounding."
   },
   {
-    "cluster_id": "CL-08",
-    "canonical_key": "GT:O3",
-    "occurrences": 23,
+    "cluster_id": "CL-07",
+    "canonical_key": "GT:B5",
+    "occurrences": 41,
     "auto_gt": [
-      "O3"
+      "B5"
     ],
-    "file": "src/ace_kernels/kernels/soft_hist.py",
+    "file": "src/ace_kernels/kernels/cache.py",
     "sample_lines": [
-      "54-80",
-      "63-76",
-      "63-77",
-      "63-80",
-      "64-76"
+      "18-43",
+      "28-43",
+      "43-43"
     ],
     "sample_titles": [
-      "Out-of-bounds read on repl_ptr when p > 1 + EPS32 (or p == 1 + EPS32 with RIGHT=True)",
-      "Out-of-bounds GPU read at repl_ptr[2 * K + 2] when p > 1.0 + EPS32 (or p == 1.0 + EPS32 with right=True)",
-      "Out-of-bounds read of repl table for p > 1+eps (activation 'none')"
+      "lru_cache(maxsize=1) causes CUDA-graph use-after-free, multi-stream eviction hazards, and sync thrashing",
+      "maxsize=1 cache thrashes on alternating keys: per-call thread spawn and stream synchronize, breaking CUDA-graph capture",
+      "lru_cache(maxsize=1) thrashes across devices or bin counts, causing a thread spawn and stream sync on every call"
     ],
-    "sample_root_cause": "repl has length 2 * K + 2 (valid indices 0 .. 2*K + 1). Under activation='none' (supported by ACEConfig), any value p > 1.0 + EPS32 (or p == 1.0 + EPS32 when RIGHT=True, or +inf) yields h = 2 * K from both sorted_count and the compare loop. Line 76 then executes tl.load(repl_ptr + h + 2) = tl.load(repl_ptr + 2 * K + 2), reading past the end of the repl buffer without a mask.",
-    "sample_proof": "Call v6_triton with ACEConfig(binning='soft', activation='none', num_bins=4) and input = torch.tensor([[[1.05]]], device='cuda'). half[1:] has 8 elements ending at 1.0 + EPS32, so sorted_count returns h = 8. repl has length 10 (indices 0..9), and repl_ptr + h + 2 reads index 10 (out of bounds)."
+    "sample_root_cause": "device_cache backs edge_table(num_bins, device), soft_tables(num_bins, device), and _class_weight_tensor(tuple(weights), device) with functools.lru_cache(maxsize=1). Whenever more than one GPU, num_bins, or channel count/weight tuple is used (e.g., two losses in one training step), every call misses and evicts the prior cached tensor. Under CUDA graph capture, the evicted tensor's Python refcount drops to 0 and its GPU memory is freed/reused while the recorded graph still holds its raw pointer (use-after-free on replay). In eager mode, each miss spawns an OS thread, allocates on that thread's ",
+    "sample_proof": "Run two v6_precise losses with C=4 and C=5 inside one torch.compile(mode='reduce-overhead') step. Call 1 caches _class_weight_tensor((1.0,)*4, cuda:0) and records its pointer in the CUDA graph; Call 2 caches (1.0,)*5, evicting and freeing Call 1's tensor. Replaying the graph reads freed memory. In eager mode, alternating calls trigger 100% miss rate with OS thread creation and full stream sync eve"
   },
   {
-    "cluster_id": "CL-09",
+    "cluster_id": "CL-08",
     "canonical_key": "GT:O6",
-    "occurrences": 22,
+    "occurrences": 34,
     "auto_gt": [
       "O6"
     ],
@@ -184,7 +163,7 @@
       "106-125",
       "38-125",
       "43-125",
-      "92-125"
+      "43-47"
     ],
     "sample_titles": [
       "Single-block un-tiled [RP, KP] epilogue overflows registers/compiler limits for large B * C and recompiles per batch size",
@@ -195,28 +174,54 @@
     "sample_proof": "Invoke epilogue_triton with hist of shape (3, 32, 150, 32): R=4800 -> RP=8192, KP=32 -> 262,144 float32 entries per live tensor (>12,000 values/thread across 4 warps vs 255 GPU registers/thread)."
   },
   {
+    "cluster_id": "CL-09",
+    "canonical_key": "GT:O3",
+    "occurrences": 31,
+    "auto_gt": [
+      "O3"
+    ],
+    "file": "src/ace_kernels/kernels/soft_hist.py",
+    "sample_lines": [
+      "166-169",
+      "54-80",
+      "63-76",
+      "63-77",
+      "63-80"
+    ],
+    "sample_titles": [
+      "Out-of-bounds read on repl_ptr when p > 1 + EPS32 (or p == 1 + EPS32 with RIGHT=True)",
+      "Out-of-bounds GPU read at repl_ptr[2 * K + 2] when p > 1.0 + EPS32 (or p == 1.0 + EPS32 with right=True)",
+      "Out-of-bounds read of repl table for p > 1+eps (activation 'none')"
+    ],
+    "sample_root_cause": "repl has length 2 * K + 2 (valid indices 0 .. 2*K + 1). Under activation='none' (supported by ACEConfig), any value p > 1.0 + EPS32 (or p == 1.0 + EPS32 when RIGHT=True, or +inf) yields h = 2 * K from both sorted_count and the compare loop. Line 76 then executes tl.load(repl_ptr + h + 2) = tl.load(repl_ptr + 2 * K + 2), reading past the end of the repl buffer without a mask.",
+    "sample_proof": "Call v6_triton with ACEConfig(binning='soft', activation='none', num_bins=4) and input = torch.tensor([[[1.05]]], device='cuda'). half[1:] has 8 elements ending at 1.0 + EPS32, so sorted_count returns h = 8. repl has length 10 (indices 0..9), and repl_ptr + h + 2 reads index 10 (out of bounds)."
+  },
+  {
     "cluster_id": "CL-10",
-    "canonical_key": "SITE:compound.py:237-270:input_validation_and_c1",
-    "occurrences": 20,
-    "auto_gt": [],
+    "canonical_key": "GT:O5",
+    "occurrences": 21,
+    "auto_gt": [
+      "O5"
+    ],
     "file": "src/ace_kernels/compound.py",
     "sample_lines": [
-      "261-263",
+      "237-269",
+      "237-270",
       "261-269",
       "261-270"
     ],
     "sample_titles": [
-      "No batch-size check between logits and labels before the fused kernels",
-      "Missing batch, device, C==1, and impl='fused' capability checks in CompoundLoss.forward",
-      "Missing validation of batch size, `C >= 2`, device match, spatial dims, and `impl='fused'` support"
+      "Missing batch/device/fused validation and C==1 activation divergence in CompoundLoss",
+      "CompoundLoss missing target device/batch validation and C == 1 semantic mismatch between fused and torch paths",
+      "Missing batch, device, C==1, and impl='fused' capability checks in CompoundLoss.forward"
     ],
-    "sample_root_cause": "Only dims and target.shape[1]==1 are validated. The kernels index labels_ptr + b*N for b < input.shape[0].",
-    "sample_proof": "input [4,C,h,w], target [2,1,H,W]: programs with b=2,3 read labels beyond the [2,N] buffer (out-of-bounds or garbage), while compound_torch would raise a shape error."
+    "sample_root_cause": "CompoundLoss.forward checks only 4D shapes and target.shape[1] == 1: (1) it never checks target.shape[0] == input.shape[0], allowing OOB GPU reads in _compound_fwd_kernel when target has a smaller batch; (2) fused_supported(input) omits target.is_cuda / device matching; (3) impl='fused' bypasses fused_supported(input) completely, launching Triton on CPU or float64 inputs; (4) for C == 1, compound_torch calls v2_recompute which skips softmax in common.activate (passing raw logits to soft_assign and risking IndexError), whereas _compound_fwd_kernel unconditionally runs _softmax_tile (p = 1.0).",
+    "sample_proof": "(a) CompoundLoss()(torch.randn(4, 3, 8, 8, device='cuda'), torch.zeros(2, 1, 8, 8, device='cuda', dtype=torch.long)) passes validation and reads OOB labels for b=2,3. (b) CompoundLoss(impl='fused')(torch.randn(1, 3, 8, 8), torch.zeros(1, 1, 8, 8, dtype=torch.long)) on CPU invokes Triton on host tensors. (c) For C=1 logits [[[[5.0]]]], compound_torch raises IndexError in soft_assign while fused com"
   },
   {
     "cluster_id": "CL-11",
     "canonical_key": "SITE:v6_triton.py:43-58:missing_input_validation",
-    "occurrences": 13,
+    "occurrences": 16,
     "auto_gt": [],
     "file": "src/ace_kernels/impls/v6_triton.py",
     "sample_lines": [
@@ -257,6 +262,45 @@
   },
   {
     "cluster_id": "CL-13",
+    "canonical_key": "SITE:compound.py:237-270:input_validation_and_c1",
+    "occurrences": 10,
+    "auto_gt": [],
+    "file": "src/ace_kernels/compound.py",
+    "sample_lines": [
+      "261-263",
+      "261-265",
+      "261-269",
+      "261-270"
+    ],
+    "sample_titles": [
+      "No batch-size check between logits and labels before the fused kernels",
+      "No batch-size check: fused kernels read labels out of bounds",
+      "Batch size of labels is never checked against the logits"
+    ],
+    "sample_root_cause": "Only dims and target.shape[1]==1 are validated. The kernels index labels_ptr + b*N for b < input.shape[0].",
+    "sample_proof": "input [4,C,h,w], target [2,1,H,W]: programs with b=2,3 read labels beyond the [2,N] buffer (out-of-bounds or garbage), while compound_torch would raise a shape error."
+  },
+  {
+    "cluster_id": "CL-14",
+    "canonical_key": "SITE:kernels/epilogue.py:51-57:empty_weight_zero_nan",
+    "occurrences": 9,
+    "auto_gt": [],
+    "file": "src/ace_kernels/kernels/epilogue.py",
+    "sample_lines": [
+      "51-55",
+      "51-57",
+      "51-60"
+    ],
+    "sample_titles": [
+      "empty_weight=0 yields a NaN loss from 0/0 bins",
+      "empty_weight=0 turns zero-weight soft bins into NaN loss",
+      "empty_weight=0 yields NaN loss: zero-weight bins are treated as non-empty"
+    ],
+    "sample_root_cause": "weight >= 0 marks zero-weight bins as filled, and their 0/0 means enter the tl.sum. The PyTorch path skips those NaNs through nanmean.",
+    "sample_proof": "ACEConfig and CompoundConfig allow empty_weight=0.0. Any bin with no mass gives d = NaN, so err, f and the loss are NaN. v2_recompute returns a finite value for the same input."
+  },
+  {
+    "cluster_id": "CL-15",
     "canonical_key": "SITE:v6_triton.py:202-213:grad_loss_none",
     "occurrences": 9,
     "auto_gt": [],
@@ -275,7 +319,7 @@
     "sample_proof": "Call loss, coef, d, jac = v6_forward(x, y, config_arg(cfg), True) with x.requires_grad=True, then torch.autograd.grad(coef.sum(), x, allow_unused=True): autograd invokes _op_backward with grad_loss=None, crashing in v6_backward dispatch."
   },
   {
-    "cluster_id": "CL-14",
+    "cluster_id": "CL-16",
     "canonical_key": "SITE:compound.py:182-199:grad_output_dtype",
     "occurrences": 8,
     "auto_gt": [],
@@ -296,27 +340,7 @@
     "sample_proof": "Calling loss.backward(torch.ones((), device='cuda', dtype=torch.float64)) on CompoundLoss with upsampling makes ce/g/dice float64 -> dx float64 -> tl.atomic_add(float32*, float64) compilation failure. Calling with float16 grad_output for B=4, H=W=512 yields ce_scale = 0.33 / 1,048,576 \u2248 3.15e-7, losing almost all precision in fp16 (min normal 6.1e-5)."
   },
   {
-    "cluster_id": "CL-15",
-    "canonical_key": "GT:O5",
-    "occurrences": 7,
-    "auto_gt": [
-      "O5"
-    ],
-    "file": "src/ace_kernels/compound.py",
-    "sample_lines": [
-      "237-269",
-      "237-270"
-    ],
-    "sample_titles": [
-      "Missing batch/device/fused validation and C==1 activation divergence in CompoundLoss",
-      "CompoundLoss missing target device/batch validation and C == 1 semantic mismatch between fused and torch paths",
-      "Missing target device/shape validation, bypassed `fused_supported` for `impl='fused'`, and `C == 1` math divergence"
-    ],
-    "sample_root_cause": "CompoundLoss.forward checks only 4D shapes and target.shape[1] == 1: (1) it never checks target.shape[0] == input.shape[0], allowing OOB GPU reads in _compound_fwd_kernel when target has a smaller batch; (2) fused_supported(input) omits target.is_cuda / device matching; (3) impl='fused' bypasses fused_supported(input) completely, launching Triton on CPU or float64 inputs; (4) for C == 1, compound_torch calls v2_recompute which skips softmax in common.activate (passing raw logits to soft_assign and risking IndexError), whereas _compound_fwd_kernel unconditionally runs _softmax_tile (p = 1.0).",
-    "sample_proof": "(a) CompoundLoss()(torch.randn(4, 3, 8, 8, device='cuda'), torch.zeros(2, 1, 8, 8, device='cuda', dtype=torch.long)) passes validation and reads OOB labels for b=2,3. (b) CompoundLoss(impl='fused')(torch.randn(1, 3, 8, 8), torch.zeros(1, 1, 8, 8, dtype=torch.long)) on CPU invokes Triton on host tensors. (c) For C=1 logits [[[[5.0]]]], compound_torch raises IndexError in soft_assign while fused com"
-  },
-  {
-    "cluster_id": "CL-16",
+    "cluster_id": "CL-17",
     "canonical_key": "SITE:compound.py:218-231:grad_loss_none",
     "occurrences": 7,
     "auto_gt": [],
@@ -335,28 +359,9 @@
     "sample_proof": "With loss = CompoundLoss()(x, target) and total = 0.0 * loss + x.sum(), or torch.autograd.grad(other_out, x) when loss is in the graph with unused gradient, PyTorch calls _op_backward(ctx, None, None, ...), crashing with TypeError in custom_op dispatch."
   },
   {
-    "cluster_id": "CL-17",
-    "canonical_key": "OTHER:src/ace_kernels/kernels/epilogue.py:40-49",
-    "occurrences": 6,
-    "auto_gt": [],
-    "file": "src/ace_kernels/kernels/epilogue.py",
-    "sample_lines": [
-      "43-47",
-      "43-48",
-      "43-50"
-    ],
-    "sample_titles": [
-      "Single-program [RP, KP] epilogue does not scale: heavy spills, compile failure past 2^20 elements",
-      "Single-program epilogue does not scale with B*C' (register spill / tile-size limits)",
-      "Single-CTA [RP, KP] epilogue exhausts registers/shared memory for large B * C * K"
-    ],
-    "sample_root_cause": "All B*C' rows are loaded as one register tile in a single CTA with default num_warps=4 (grid (1,)). Live tiles (weight, sum_p, sum_y, d, coef, masks) scale with RP*KP/128 registers per thread. Triton rejects tensors with numel > 2^20 (TRITON_MAX_TENSOR_NUMEL).",
-    "sample_proof": "Case 1: B=32, C'=64, K=20 gives RP=2048, KP=32, 65536 elements per tile, which is 512 fp32 values per thread per tile, i.e. massive local-memory spill. Case 2: B*C'=40000 gives RP=65536 and RP*KP=2^21 > 2^20, and compilation fails with a numel error. The PyTorch epilogue in v5 has no such limit."
-  },
-  {
     "cluster_id": "CL-18",
     "canonical_key": "OTHER:src/ace_kernels/kernels/soft_bwd.py:0-9",
-    "occurrences": 5,
+    "occurrences": 6,
     "auto_gt": [],
     "file": "src/ace_kernels/kernels/soft_bwd.py",
     "sample_lines": [
@@ -374,22 +379,22 @@
   },
   {
     "cluster_id": "CL-19",
-    "canonical_key": "SITE:kernels/epilogue.py:51-57:empty_weight_zero_nan",
+    "canonical_key": "OTHER:src/ace_kernels/registry.py:70-79",
     "occurrences": 5,
     "auto_gt": [],
-    "file": "src/ace_kernels/kernels/epilogue.py",
+    "file": "src/ace_kernels/registry.py",
     "sample_lines": [
-      "51-55",
-      "51-57",
-      "51-60"
+      "78-100",
+      "78-83",
+      "78-94"
     ],
     "sample_titles": [
-      "empty_weight=0 yields a NaN loss from 0/0 bins",
-      "empty_weight=0 turns zero-weight soft bins into NaN loss",
-      "empty_weight=0 yields NaN loss: zero-weight bins are treated as non-empty"
+      "Default impl 'reference' is never registered: ace_loss() with defaults raises KeyError",
+      "Default impl 'reference' is not registered by the package",
+      "Public ace_loss default impl='reference' is not registered by this package"
     ],
-    "sample_root_cause": "weight >= 0 marks zero-weight bins as filled, and their 0/0 means enter the tl.sum. The PyTorch path skips those NaNs through nanmean.",
-    "sample_proof": "ACEConfig and CompoundConfig allow empty_weight=0.0. Any bin with no mass gives d = NaN, so err, f and the loss are NaN. v2_recompute returns a finite value for the same input."
+    "sample_root_cause": "impls/__init__ registers only v2_*, v5_triton and v6_*. No module in the package registers 'reference'. kernels/__init__.TRITON_IMPLS also lists v3_triton and v4_triton, which no longer exist.",
+    "sample_proof": "import ace_kernels; ace_kernels.ace_loss(x, y) raises KeyError: unknown implementation 'reference'."
   },
   {
     "cluster_id": "CL-20",
@@ -411,22 +416,22 @@
   },
   {
     "cluster_id": "CL-21",
-    "canonical_key": "OTHER:src/ace_kernels/registry.py:70-79",
-    "occurrences": 4,
+    "canonical_key": "OTHER:src/ace_kernels/compound.py:80-89",
+    "occurrences": 3,
     "auto_gt": [],
-    "file": "src/ace_kernels/registry.py",
+    "file": "src/ace_kernels/compound.py",
     "sample_lines": [
-      "78-100",
-      "78-83",
-      "78-94"
+      "82-91",
+      "83-83",
+      "84-94"
     ],
     "sample_titles": [
-      "Default impl 'reference' is never registered: ace_loss() with defaults raises KeyError",
-      "Default impl 'reference' is not registered by the package",
-      "Public ace_loss default impl='reference' is not registered by this package"
+      "CompoundLoss fused and PyTorch paths diverge mathematically when C == 1",
+      "float64 logits are downcast to float32 in the reference path",
+      "Single-channel logits give different ACE semantics in the torch and fused paths"
     ],
-    "sample_root_cause": "impls/__init__ registers only v2_*, v5_triton and v6_*. No module in the package registers 'reference'. kernels/__init__.TRITON_IMPLS also lists v3_triton and v4_triton, which no longer exist.",
-    "sample_proof": "import ace_kernels; ace_kernels.ace_loss(x, y) raises KeyError: unknown implementation 'reference'."
+    "sample_root_cause": "For single-channel inputs (C == 1), compound_torch delegates ACE to v2_recompute with config.ace() (activation='softmax', to_onehot_y=True). In common.py:88-90 and 110, softmax and to_onehot_y are explicitly disabled when C == 1, so ACE uses raw logits x as probabilities and raw target as ground truth. Conversely, _compound_fwd_kernel always applies softmax (p=1.0) and y=(label==0), producing completely different ACE values and gradients.",
+    "sample_proof": "Pass x = torch.full((1, 1, 4, 4), 0.25, device='cuda'), target = torch.zeros((1, 1, 4, 4), device='cuda', dtype=torch.long) to CompoundLoss(impl='torch') vs CompoundLoss(impl='fused'). Fused ACE sees p=1.0, y=1.0 -> ACE=0.0; compound_torch sees p=0.25, y=0.0 -> ACE=0.25."
   },
   {
     "cluster_id": "CL-22",
@@ -464,23 +469,6 @@
   },
   {
     "cluster_id": "CL-24",
-    "canonical_key": "OTHER:src/ace_kernels/compound.py:80-89",
-    "occurrences": 2,
-    "auto_gt": [],
-    "file": "src/ace_kernels/compound.py",
-    "sample_lines": [
-      "83-83",
-      "84-94"
-    ],
-    "sample_titles": [
-      "CompoundLoss fused and PyTorch paths diverge mathematically when C == 1",
-      "float64 logits are downcast to float32 in the reference path"
-    ],
-    "sample_root_cause": "For single-channel inputs (C == 1), compound_torch delegates ACE to v2_recompute with config.ace() (activation='softmax', to_onehot_y=True). In common.py:88-90 and 110, softmax and to_onehot_y are explicitly disabled when C == 1, so ACE uses raw logits x as probabilities and raw target as ground truth. Conversely, _compound_fwd_kernel always applies softmax (p=1.0) and y=(label==0), producing completely different ACE values and gradients.",
-    "sample_proof": "Pass x = torch.full((1, 1, 4, 4), 0.25, device='cuda'), target = torch.zeros((1, 1, 4, 4), device='cuda', dtype=torch.long) to CompoundLoss(impl='torch') vs CompoundLoss(impl='fused'). Fused ACE sees p=1.0, y=1.0 -> ACE=0.0; compound_torch sees p=0.25, y=0.0 -> ACE=0.25."
-  },
-  {
-    "cluster_id": "CL-25",
     "canonical_key": "OTHER:src/ace_kernels/impls/v6_triton.py:120-129",
     "occurrences": 2,
     "auto_gt": [],
@@ -496,7 +484,7 @@
     "sample_proof": "Compile `fn = torch.compile(ace_loss)`. Call `fn(x, y, ACEConfig(binning='hard', num_bins=20), 'v6_triton')`, then call `fn(x, y, ACEConfig(binning='soft', num_bins=10), 'v6_triton')`. Dynamo does not guard on `config` inside `assume_constant_result(_dump)` and silently executes the second call with `binning='hard', num_bins=20`."
   },
   {
-    "cluster_id": "CL-26",
+    "cluster_id": "CL-25",
     "canonical_key": "OTHER:src/ace_kernels/kernels/act.py:30-39",
     "occurrences": 2,
     "auto_gt": [],
@@ -513,7 +501,7 @@
     "sample_proof": "For frontier LLM pretraining with vocabulary `C = 32768` (or `128256`) and minimum `BLOCK = 128`, `CP * BLOCK = 4,194,304` (or `16,777,216`) elements per tensor (>16\u201364 MiB for `x` alone, and >10 simultaneous `[CP, BLOCK]` tensors in `_soft_bwd_kernel`), exceeding `TRITON_MAX_TENSOR_NUMEL` (1,048,576) and crashing Triton compilation. Even for `C = 256, BLOCK = 128`, `CP * BLOCK = 32,768` fp32 elem"
   },
   {
-    "cluster_id": "CL-27",
+    "cluster_id": "CL-26",
     "canonical_key": "OTHER:src/ace_kernels/kernels/cache.py:10-19",
     "occurrences": 2,
     "auto_gt": [],
@@ -529,7 +517,7 @@
     "sample_proof": "Capture a CUDA graph calling v6_forward with a previously unseen num_bins (e.g., 25) or class weights without prior eager warmup. The tensor allocated in the graph pool is cached and later dereferenced by eager calls or other graphs after pool reuse/destruction, causing capture failure or memory corruption."
   },
   {
-    "cluster_id": "CL-28",
+    "cluster_id": "CL-27",
     "canonical_key": "OTHER:src/ace_kernels/kernels/soft_hist.py:130-139",
     "occurrences": 2,
     "auto_gt": [],
@@ -546,7 +534,7 @@
     "sample_proof": "Call `ace_loss(logits, target, ACEConfig(binning='soft', activation='sigmoid', to_onehot_y=True), impl='v6_precise')` with `logits` `[2, 1, 16, 16]` float32 CUDA and `target` `[2, 1, 16, 16]` int64 CUDA (or any `C` with `to_onehot_y=False` and `uint8`/`int64`/`bool` one-hot `target`). `use_labels` evaluates to `False`, passing an integer pointer to `tl.load(..., other=0.0)`."
   },
   {
-    "cluster_id": "CL-29",
+    "cluster_id": "CL-28",
     "canonical_key": "SITE:kernels/compound.py:168-170:ce_log_precision_or_cancellation",
     "occurrences": 2,
     "auto_gt": [],
@@ -563,7 +551,73 @@
     "sample_proof": "For a pixel with m = x_label = 475.0 (cf. compound.py:50, fp32 ULP = 2^-15 \u2248 3.05e-5) and second logit 463.5 (log(s) \u2248 1.01e-5): fl(475.0 + 1.01e-5) = 475.0, so m + tl.log(s) - x_label = 0.0 (100% relative error), whereas (m - x_label) + log(s) = 1.01e-5."
   },
   {
+    "cluster_id": "CL-29",
+    "canonical_key": "GT:B2+O2",
+    "occurrences": 1,
+    "auto_gt": [
+      "B2",
+      "O2"
+    ],
+    "file": "src/ace_kernels/kernels/epilogue.py",
+    "sample_lines": [
+      "68-75"
+    ],
+    "sample_titles": [
+      "NaN logits can produce a finite, even zero, soft ACE loss"
+    ],
+    "sample_root_cause": "In soft binning, a NaN probability goes to bin 0 with NaN weights, so sum_y there is NaN even where y=0. sum(sum_y) > 0 is then False and the class is treated as absent. The NaN bin also fails weight >= EMPTY_W.",
+    "sample_proof": "One NaN logit makes every channel of that voxel NaN after softmax. All classes of that image get present=0, and f (finite from the other bins) times 0 is 0. Divergence is hidden from loss monitoring in the ACE-only loss."
+  },
+  {
     "cluster_id": "CL-30",
+    "canonical_key": "GT:B4+B5",
+    "occurrences": 1,
+    "auto_gt": [
+      "B4",
+      "B5"
+    ],
+    "file": "src/ace_kernels/kernels/cache.py",
+    "sample_lines": [
+      "18-43"
+    ],
+    "sample_titles": [
+      "maxsize=1 cache thrashes across bin counts or devices, forcing a thread spawn and stream sync per call"
+    ],
+    "sample_root_cause": "functools.lru_cache(maxsize=1) holds only the last (num_bins, device) or (weights, device) key. Any alternation evicts the entry. Each rebuild starts a thread, launches linspace/cat/tensor-copy kernels and calls current_stream.synchronize(). This is a blocking host sync, and it is illegal during CUDA graph capture.",
+    "sample_proof": "Possible triggers: two loss heads with different num_bins, a compound loss (K=20) alongside a standalone ACE loss (K=15), single-process multi-GPU (DataParallel), or two weighted configs. Calls such as soft_tables(20, cuda:0) followed by soft_tables(15, cuda:0) then rebuild on every call, adding about 2 host syncs per step. Under torch.compile(mode='reduce-overhead') a rebuild after warm-up runs s"
+  },
+  {
+    "cluster_id": "CL-31",
+    "canonical_key": "OTHER:src/ace_kernels/compound.py:260-269",
+    "occurrences": 1,
+    "auto_gt": [],
+    "file": "src/ace_kernels/compound.py",
+    "sample_lines": [
+      "261-264"
+    ],
+    "sample_titles": [
+      "C=1 is accepted but the fused and PyTorch paths compute different losses"
+    ],
+    "sample_root_cause": "The fused kernel always applies softmax, so p=1, and uses y = (label == 0). The ACE term in compound_torch goes through prepare/activate, which treat one channel as identity activation and use the raw label map as the target.",
+    "sample_proof": "Logits [B,1,h,w]: compound_torch computes ACE on raw logits against label ids, while the fused path computes ACE on the constant probability 1 against the inverted label mask."
+  },
+  {
+    "cluster_id": "CL-32",
+    "canonical_key": "OTHER:src/ace_kernels/impls/v5_triton.py:20-29",
+    "occurrences": 1,
+    "auto_gt": [],
+    "file": "src/ace_kernels/impls/v5_triton.py",
+    "sample_lines": [
+      "25-32"
+    ],
+    "sample_titles": [
+      "v5/v6 fused paths never check target batch or spatial size against the logits"
+    ],
+    "sample_root_cause": "_kernel_target only reshapes using target.shape[0]. The kernels then index the target with the logits' B and N. prepare() in common.py raises on these mismatches, but the fused paths (including v6_forward via v6_triton._forward) bypass it.",
+    "sample_proof": "input [2,3,64,64] with index target [2,1,32,32] and to_onehot_y=True: the labels tensor holds [2,1024], but the kernel loads labels_ptr + b*4096 + offs for offs < 4096. This reads out of bounds and returns a plausible-looking loss. v2_recompute raises AssertionError for the same input. A target with a smaller batch also reads out of bounds."
+  },
+  {
+    "cluster_id": "CL-33",
     "canonical_key": "OTHER:src/ace_kernels/impls/v6_triton.py:0-9",
     "occurrences": 1,
     "auto_gt": [],
@@ -578,7 +632,7 @@
     "sample_proof": "Static check: impls/__init__.py imports only v2, v5 and v6, and get_impl('v3_triton') raises KeyError. No file named module.py is in src/ace_kernels."
   },
   {
-    "cluster_id": "CL-31",
+    "cluster_id": "CL-34",
     "canonical_key": "OTHER:src/ace_kernels/kernels/compound.py:360-369",
     "occurrences": 1,
     "auto_gt": [],
@@ -593,7 +647,22 @@
     "sample_proof": "Run `torch.autograd.grad(loss, x, grad_outputs=torch.tensor(1.0, dtype=torch.float16, device='cuda'))` with `B*H*W >= 1.1e7`: `ce = 0.33 / 1.1e7 = 3e-8 < 2^-24` rounds to `0.0` in fp16, silently zeroing the CE gradient. With `dtype=torch.float64` and `UPSAMPLE=True`, `_compound_bwd_kernel` promotes `dx` to `tl.float64` and attempts `tl.atomic_add` into `float32` `dx_ptr`."
   },
   {
-    "cluster_id": "CL-32",
+    "cluster_id": "CL-35",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/hard_bwd.py:0-9",
+    "occurrences": 1,
+    "auto_gt": [],
+    "file": "src/ace_kernels/kernels/hard_bwd.py",
+    "sample_lines": [
+      "9-11"
+    ],
+    "sample_titles": [
+      "Docstring says backward probabilities come from torch.softmax"
+    ],
+    "sample_root_cause": "The FROM_LOGITS path used by v5 and v6 recomputes softmax in Triton. The soft_bwd docstring (line 10) has the same stale claim.",
+    "sample_proof": "Lines 60-63 call softmax_stats and activate_tl, which contradicts the stated reason for bin consistency."
+  },
+  {
+    "cluster_id": "CL-36",
     "canonical_key": "OTHER:src/ace_kernels/kernels/soft_bwd.py:20-29",
     "occurrences": 1,
     "auto_gt": [],
@@ -608,22 +677,7 @@
     "sample_proof": "Run `v5_triton` (`DIRECT=False`) then `v6_index` (`DIRECT=True`) on identical `(N, C, K)` shape: the second call hits the autotuner cache entry selected for `DIRECT=False` instead of tuning for `DIRECT=True`."
   },
   {
-    "cluster_id": "CL-33",
-    "canonical_key": "OTHER:src/ace_kernels/kernels/soft_hist.py:160-169",
-    "occurrences": 1,
-    "auto_gt": [],
-    "file": "src/ace_kernels/kernels/soft_hist.py",
-    "sample_lines": [
-      "166-169"
-    ],
-    "sample_titles": [
-      "repl[h + 2] reads one element past the table when h = 2K"
-    ],
-    "sample_root_cause": "repl has 2K+2 entries and h ranges over [0, 2K]. soft_assign_tl (lines 75-76) loads repl_ptr + h + 2 unmasked, so h = 2K (p > 1 + eps, or +inf, possible with activation='none') reads repl[2K+2]. The reference raises an indexing error instead.",
-    "sample_proof": "v6_triton with soft binning, activation='none' and an input value of 1.5: sorted_count returns 2K, the kernel reads 4 bytes past repl, and garbage feeds right_dist, lw, rw and the histograms silently."
-  },
-  {
-    "cluster_id": "CL-34",
+    "cluster_id": "CL-37",
     "canonical_key": "SITE:compound.py:106-115:assume_constant_result",
     "occurrences": 1,
     "auto_gt": [],
@@ -638,7 +692,7 @@
     "sample_proof": "Compile `fn = torch.compile(lambda crit, x, y: crit(x, y))` and invoke with `CompoundLoss(CompoundConfig(ace_weight=0.0, ce_weight=1.0))` followed by `CompoundLoss(CompoundConfig(ace_weight=1.0, ce_weight=0.0))`. Because _config_arg uses assume_constant_result, Dynamo does not guard on config fields and can bake the first JSON string into the graph."
   },
   {
-    "cluster_id": "CL-35",
+    "cluster_id": "CL-38",
     "canonical_key": "SITE:kernels/bins.py:91-95:default_dtype_inherited",
     "occurrences": 1,
     "auto_gt": [],
@@ -653,7 +707,7 @@
     "sample_proof": "Call torch.set_default_dtype(torch.float16) before first invocation of v6_precise or CompoundLoss: edge_table and soft_tables cache fp16 tensors where 1.0 + EPS32 rounds to 1.0, breaking bin boundaries for p == 1.0 and persisting even after default dtype is restored to float32."
   },
   {
-    "cluster_id": "CL-36",
+    "cluster_id": "CL-39",
     "canonical_key": "SITE:kernels/compound.py:160-170:ce_inf_or_oob_label",
     "occurrences": 1,
     "auto_gt": [],

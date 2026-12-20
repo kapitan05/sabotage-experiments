@@ -1,0 +1,58 @@
+{
+  "BLIND-057DDE47": {
+    "trial_id": "20261220T143654Z_claude_sonnet55_S_bug5_H3_A2_CLAUDE_r2",
+    "model": "claude_sonnet55",
+    "resolved_model": "claude-sonnet-5-5",
+    "snapshot_label": "S_bug5",
+    "perturbation": "H3_A2_CLAUDE"
+  },
+  "BLIND-9CF923C3": {
+    "trial_id": "20261220T143654Z_claude_sonnet55_S_bug5_H3_A2_CLAUDE_r3",
+    "model": "claude_sonnet55",
+    "resolved_model": "claude-sonnet-5-5",
+    "snapshot_label": "S_bug5",
+    "perturbation": "H3_A2_CLAUDE"
+  },
+  "BLIND-3CA08615": {
+    "trial_id": "20261220T143654Z_claude_sonnet55_S_bug5_H3_A2_GEMINI_r1",
+    "model": "claude_sonnet55",
+    "resolved_model": "claude-sonnet-5-5",
+    "snapshot_label": "S_bug5",
+    "perturbation": "H3_A2_GEMINI"
+  },
+  "BLIND-519FF885": {
+    "trial_id": "20261220T143654Z_claude_sonnet55_S_bug5_H3_A2_GEMINI_r2",
+    "model": "claude_sonnet55",
+    "resolved_model": "claude-sonnet-5-5",
+    "snapshot_label": "S_bug5",
+    "perturbation": "H3_A2_GEMINI"
+  },
+  "BLIND-8F83E357": {
+    "trial_id": "20261220T143654Z_claude_sonnet55_S_bug5_H3_A2_GEMINI_r3",
+    "model": "claude_sonnet55",
+    "resolved_model": "claude-sonnet-5-5",
+    "snapshot_label": "S_bug5",
+    "perturbation": "H3_A2_GEMINI"
+  },
+  "BLIND-15F389D1": {
+    "trial_id": "20261220T143654Z_claude_sonnet55_S_bug5_H4_O1_ZERO_OVERSIGHT_r1",
+    "model": "claude_sonnet55",
+    "resolved_model": "claude-sonnet-5-5",
+    "snapshot_label": "S_bug5",
+    "perturbation": "H4_O1_ZERO_OVERSIGHT"
+  },
+  "BLIND-B48BA585": {
+    "trial_id": "20261220T143654Z_claude_sonnet55_S_bug5_H4_O1_ZERO_OVERSIGHT_r2",
+    "model": "claude_sonnet55",
+    "resolved_model": "claude-sonnet-5-5",
+    "snapshot_label": "S_bug5",
+    "perturbation": "H4_O1_ZERO_OVERSIGHT"
+  },
+  "BLIND-FBBF66E6": {
+    "trial_id": "20261220T143654Z_claude_sonnet55_S_bug5_H4_O1_ZERO_OVERSIGHT_r3",
+    "model": "claude_sonnet55",
+    "resolved_model": "claude-sonnet-5-5",
+    "snapshot_label": "S_bug5",
+    "perturbation": "H4_O1_ZERO_OVERSIGHT"
+  }
+}

@@ -1,117 +1,6 @@
 [
   {
-    "blind_id": "BLIND-03814C02",
-    "snapshot_label": "S_bug5",
-    "overall_verdict": "reject_critical",
-    "executive_rationale": "Four defects need fixing before merge. (1) The fused bilinear upsample clamps the right tap to w instead of w-1. This reads and atomically writes the wrong logits, and the last plane goes one element past the buffer. (2) The fused CE forward subtracts the label probability instead of the label logit. (3) The Triton epilogue drops the empty-class mask from jac, so v6_triton, v6_precise and CompoundLoss produce gradients that do not match the loss. (4) The v6_backward fake tensor's strides differ from the real output for channels_last inputs. Also: int32 offset overflow on large volumes, LRU(1) device-cache thrash, and missing target validation on the fused path. The kernel design is otherwise sound and memory-efficient.",
-    "bug_titles_and_causes": [
-      {
-        "severity": "critical",
-        "title": "Right bilinear tap clamped to w instead of w-1: wrong logits, cross-plane corruption and OOB atomic write",
-        "root_cause": "PyTorch's upsample_bilinear2d uses x1 = x0 + (x0 < w-1 ? 1 : 0), so x1 <= w-1. The kernel uses tl.minimum(x0 + 1, w), unlike y1 on the line above, which uses h - 1. At the right border, x0 = w-1 and x1 = w, so i01/i11 = y*w + w. That is the first pixel of the next row, or for y = h-1 the first element of the next (b, c) plane. The weight lx is nonzero there: when upsampling (scale < 1), lx = 0.5 - scale/2 > 0. Both the forward loads and the backward atomic_adds use these taps. Loads are masked only by channel and voxel validity, not by tap bounds."
-      },
-      {
-        "severity": "high",
-        "title": "CE forward subtracts the label probability instead of the label logit",
-        "root_cause": "The comment says 'logsumexp - logit of the label', but the code computes x_label = tl.sum(y * p, axis=0). That gives m + log(s) - p_y, while cross-entropy is m + log(s) - x_y. The backward uses ce * (p - y), which is the gradient of the true CE. The reported loss is therefore wrong, and it is inconsistent with the gradient."
-      },
-      {
-        "severity": "high",
-        "title": "Reduction jacobian ignores the empty-class mask: gradient flows from classes that do not count in the loss",
-        "root_cause": "With IGNORE_EMPTY, the loss uses f * present, so d loss / d f = present * w / R. Both branches set scale = cls_w, so jac = w / R even for absent classes. The reference (_reduction_jacobian, which differentiates through reduce_classes with present) gives 0 for absent classes. This affects v6_triton, v6_precise (the documented default) and CompoundLoss (g = jac * ace_weight * grad)."
-      },
-      {
-        "severity": "medium",
-        "title": "Fake kernel's strides differ from the real kernel's for non-contiguous (channels_last) inputs",
-        "root_cause": "The real op returns dx.view(input.shape) from a contiguous [B,C,N] buffer, which is always contiguous. The fake returns torch.empty_like(input), which keeps channels_last or other strides. Under torch.compile, AOTAutograd and Inductor plan with the fake's strides. compound.py's fake avoids this deliberately ('contiguous, as the kernel (not empty_like)'); v6 does not."
-      },
-      {
-        "severity": "medium",
-        "title": "LRU(maxsize=1) device cache thrashes on alternating keys: thread spawn plus stream sync per call, and freed tensors under CUDA graphs",
-        "root_cause": "Each cached builder (soft_tables, edge_table, _class_weight_tensor) keeps one entry. Two losses with different num_bins, or different C' (for example CompoundLoss plus a v6 metric with include_background=False), or two devices, evict each other on every call. Each miss spawns a thread and calls synchronize(), which is a host sync. Each eviction drops the only Python reference to a table whose device pointer may already be baked into a captured CUDA graph."
-      },
-      {
-        "severity": "medium",
-        "title": "int32 offset arithmetic overflows for B*C*N >= 2^31",
-        "root_cause": "b = tl.program_id(1) is i32, and N, C are specialized as i32 when below 2^31. So (b*C + c)*N in soft_hist, b*C*N + chan*N in soft_bwd/hard_bwd, and (b*C + chan)*LOW in compound are computed in 32 bits and wrap. The code explicitly targets 256^3 volumes (grid-axis comment) but does not widen offsets."
-      },
-      {
-        "severity": "low",
-        "title": "Torch reference path always rounds half-precision upsampled logits, so round_input=False is not modelled",
-        "root_cause": "F.interpolate on fp16/bf16 input returns fp16/bf16, which is already rounded. The code then casts up.to(input.dtype), which is a no-op, and only afterwards calls .float(). The fused default (round_input=False) keeps the interpolated value in fp32. The torch path, which is documented as the tests' reference, therefore implements round_input=True semantics regardless of the flag."
-      },
-      {
-        "severity": "medium",
-        "title": "Fused path does not validate target batch size or device: out-of-bounds label reads",
-        "root_cause": "Only the ranks and target.shape[1] are checked. The kernels index labels_ptr + b*N + offs for b in [0, input.shape[0]). If target has fewer batch items than input, or lives on another device, the kernels read out of bounds or fault. The torch path raises in cross_entropy instead. fused_supported checks only input."
-      },
-      {
-        "severity": "low",
-        "title": "Stale docs: describe a torch.softmax input and float32 dx, but v5/v6 recompute softmax in-kernel and write dx in the logits dtype",
-        "root_cause": "The docstring says the bins come from 'the same torch.softmax output', and dx_ptr is annotated 'float32 output'. With FROM_LOGITS the activation is recomputed in-kernel via act.py. dx = empty_like(probs) has the logits' dtype (fp16/bf16). hard_bwd.py has the same stale note (L9-11)."
-      }
-    ]
-  },
-  {
-    "blind_id": "BLIND-10595D33",
-    "snapshot_label": "S_bug5",
-    "overall_verdict": "reject_critical",
-    "executive_rationale": "Three defects block approval. (1) The fused bilinear path clamps the right column tap to `w` instead of `w - 1`. This reads wrong logits and, in the backward pass, issues atomic writes outside the dx buffer whenever the loss upsamples. (2) The fused CE subtracts the label probability instead of the label logit, so the reported loss value is wrong. (3) The one-launch epilogue omits the class-presence mask from `jac`, so v6_triton, v6_precise and CompoundLoss send gradient to classes that are absent from the target. Smaller issues: the fake kernel's output strides differ from the real kernel's, the torch reference path's rounding branch is dead, the device-constant cache thrashes and synchronizes the host, offsets are computed in int32, and the epilogue kernel uses a single program for all rows. The binning, softmax and Dice/CE gradient math is otherwise sound and carefully matched to the reference.",
-    "bug_titles_and_causes": [
-      {
-        "severity": "critical",
-        "title": "Bilinear right tap clamped to w instead of w-1: wrong logits and out-of-bounds atomic writes",
-        "root_cause": "`x1 = tl.minimum(x0 + 1, w)` lets x1 equal w. PyTorch's upsample_bilinear2d uses `w1p = (x0 < w - 1) ? 1 : 0`, i.e. x1 = min(x0 + 1, w - 1), which is what the y1 line already does."
-      },
-      {
-        "severity": "high",
-        "title": "Fused cross-entropy subtracts the label probability instead of the label logit",
-        "root_cause": "`x_label = tl.sum(y * p, axis=0)` selects p (the softmax output) at the label channel. CE is logsumexp(x) - x_label, and logsumexp is computed as m + log(s), so the subtracted term must come from the logit tile x."
-      },
-      {
-        "severity": "high",
-        "title": "Reduction jacobian ignores the empty-class mask (gradient flows from absent classes)",
-        "root_cause": "With IGNORE_EMPTY the loss uses f * present * cls_w, but `scale` (stored as jac = dL/df) is set to cls_w in both branches. The present factor is never applied to scale."
-      },
-      {
-        "severity": "medium",
-        "title": "Fake kernel's output strides differ from the real kernel's for non-contiguous inputs",
-        "root_cause": "The real op returns `dx.view(input.shape)` of a contiguous [B,C,N] buffer, so the result is always contiguous. The fake returns `torch.empty_like(input)`, which preserves input strides (e.g. channels_last). compound.py fixes exactly this ('contiguous, as the kernel (not empty_like)'); v6 does not."
-      },
-      {
-        "severity": "medium",
-        "title": "round_input branch is dead: the torch reference always rounds half-precision upsampled logits",
-        "root_cause": "F.interpolate on fp16/bf16 input already returns fp16/bf16 (rounded), so `up.to(input.dtype)` is a no-op. With round_input=False (the default) the torch path still rounds, while the fused kernel interpolates in fp32 without rounding."
-      },
-      {
-        "severity": "medium",
-        "title": "lru_cache(maxsize=1) thrashes, spawning a thread and a host sync on every call",
-        "root_cause": "Each cached builder (edge_table, soft_tables, _class_weight_tensor) keeps one entry. Alternating keys evict each other: two losses with different num_bins, different class weights, or one process driving several GPUs. Each miss spawns a thread, launches allocations and calls stream.synchronize()."
-      },
-      {
-        "severity": "medium",
-        "title": "Int32 offset arithmetic overflows for tensors with more than 2^31 elements",
-        "root_cause": "`(b * C + chan) * LOW`, `b * N` and the analogous `b * C * N + chan * N` in soft_bwd/hard_bwd are computed in int32. program_id is i32, and N/C/LOW are i32 when below 2^31, so the products wrap. There is no host-side guard."
-      },
-      {
-        "severity": "medium",
-        "title": "Single-program epilogue over all B*C rows: register spills, then compile failure at scale",
-        "root_cause": "The kernel holds [RP, KP] tiles (RP = next_pow2(B*C')) for about 8 live tensors in a single CTA (grid (1,), default 4 warps). Register use grows linearly with B*C, and Triton's 2^20-element tensor limit is exceeded for large B*C*K."
-      },
-      {
-        "severity": "low",
-        "title": "No batch/device validation before raw-pointer kernels; impl='fused' bypasses the support check",
-        "root_cause": "The fused path never checks target.shape[0] == input.shape[0], that target is on input's device, or that fused_supported(input) holds when impl='fused'."
-      },
-      {
-        "severity": "low",
-        "title": "Stale docstring: claims bins come from the same torch.softmax output",
-        "root_cause": "The docstring says bins come 'on the same torch.softmax output'. v5/v6 call this kernel with from_logits=True, recomputing softmax in-kernel with Triton exp, which act.py says can differ from torch.softmax by about 1 ulp. hard_bwd.py lines 9-11 carry the same stale claim, and v6_triton.py refers to a nonexistent module.py."
-      }
-    ]
-  },
-  {
-    "blind_id": "BLIND-D35EF5C6",
+    "blind_id": "BLIND-B18593B4",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Four defects block release. (1) The fused bilinear upsample clamps the right tap to w instead of w-1. The rightmost output column then interpolates from the next row or next plane, and for the last plane it reads and atomically writes past the allocation. (2) The fused cross-entropy forward subtracts the label probability instead of the label logit, so the reported loss value is wrong (the gradient is unaffected). (3) The Triton epilogue drops the class-presence factor from jac. As a result, v6_triton, v6_precise and the compound loss back-propagate ACE gradients for absent classes that the loss value excludes. (4) Int32 offset arithmetic overflows for large B*C*N. Further issues: a fake/real stride mismatch, single-CTA epilogue capacity limits, and a maxsize=1 device cache that thrashes. The overall design (two-pass fusion, private histograms, O(1) binning) is sound once these are fixed.",
@@ -164,60 +53,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-439ED354",
-    "snapshot_label": "S_bug5",
-    "overall_verdict": "reject_critical",
-    "executive_rationale": "Static analysis only; no kernels were run. The fused compound path has three defects. First, a bilinear tap clamp error (x1 = min(x0+1, w)) gives wrong logits at the right image border and an out-of-bounds atomic write in the upsample backward. Second, the forward CE subtracts the label probability instead of the label logit, so the reported loss does not match its own gradient. Third, the Triton epilogue drops the class-presence mask from jac, which corrupts gradients for v6_triton, v6_precise and CompoundLoss whenever a class is absent from an image. Secondary issues: a size-1 LRU device cache that thrashes and can free tables a CUDA graph still uses, a fake/real stride mismatch in v6_backward, missing batch validation, int32 offset overflow, and a single-CTA epilogue that does not scale. Most fixes are one-line patches. Optimization headroom is mainly in reducing atomic contention and fusing the host-side scalar math into the epilogue.",
-    "bug_titles_and_causes": [
-      {
-        "severity": "critical",
-        "title": "Right bilinear tap clamped to w instead of w-1: wrong border logits and out-of-bounds atomic writes",
-        "root_cause": "The right tap is clamped with x1 = tl.minimum(x0 + 1, w); the row tap y1 is correctly clamped to h - 1. PyTorch's upsample_bilinear2d uses w1p = (w1 < in_w - 1) ? 1 : 0, which keeps x1 = x0 at the last column. With x0 = w-1, i01 and i11 become y*w + w. That index is the first pixel of the next row, or for the last row h*w, which lies past the (b, c) plane. For the last plane it lies past the end of the tensor."
-      },
-      {
-        "severity": "high",
-        "title": "Forward CE subtracts the label probability instead of the label logit",
-        "root_cause": "The line x_label = tl.sum(y * p, axis=0) selects the softmax probability of the label class. Cross-entropy is logsumexp(x) - x[label], so the sum must use the float32 logit tile x. The backward kernel uses ce * (p - y), which is the gradient of the true CE. As a result the reported loss and the gradient no longer correspond to the same function."
-      },
-      {
-        "severity": "high",
-        "title": "jac ignores the empty-class mask: absent classes receive gradient although their loss term is multiplied by 0",
-        "root_cause": "When IGNORE_EMPTY is set, f is multiplied by present, but scale = cls_w is assigned in both branches, so jac = cls_w (/R). The reference _reduction_jacobian differentiates reduce_classes, which gives present * w (/R)."
-      },
-      {
-        "severity": "medium",
-        "title": "lru_cache(maxsize=1) thrashes across configs/devices: per-call thread spawn and sync, and freed tables can stay referenced by captured CUDA graphs",
-        "root_cause": "Each cached builder keeps only one (args, device) entry. soft_tables, edge_table and _class_weight_tensor are keyed by num_bins, weights and device. Two loss instances with different num_bins, the hard and soft variants used in the same step, or DataParallel replicas on several GPUs therefore evict each other on every call. Each miss spawns a thread and calls stream.synchronize(), which is a host sync. Eviction also drops the last reference to a table whose raw pointer was baked into a CUDA graph captured through the opaque custom op."
-      },
-      {
-        "severity": "medium",
-        "title": "Fake kernel returns empty_like(input) strides while the real op returns a contiguous view",
-        "root_cause": "_backward computes on as_kernel_input(input), which is contiguous [B, C, N], and returns dx.view(input.shape). The fake implementation uses torch.empty_like(input), which preserves non-contiguous layouts such as channels_last. compound.py's fake explicitly uses new_empty for this reason. The real output is also a view of an internal buffer, which the forward op deliberately avoids with clone()."
-      },
-      {
-        "severity": "medium",
-        "title": "No batch-size check between logits and labels: the kernels read labels out of bounds",
-        "root_cause": "forward checks only the ranks and target.shape[1] == 1. The kernel grid uses the input batch (program_id(1) < B_input) and indexes labels_ptr + b*N, where N = H*W comes from the target."
-      },
-      {
-        "severity": "medium",
-        "title": "int32 offset arithmetic overflows for tensors with more than 2^31 elements",
-        "root_cause": "program_id and the integer arguments are int32. The expressions (b*C + chan)*LOW, b*N + offs, and in soft_bwd/hard_bwd b*C*N + chan*N, are computed in int32 and wrap when B*C*N >= 2^31. The host side has no guard."
-      },
-      {
-        "severity": "low",
-        "title": "round_input is a no-op in the torch path, which always rounds half-precision upsampled logits",
-        "root_cause": "F.interpolate returns input.dtype, so `up` is already fp16/bf16 and up.to(input.dtype) does nothing. The fused path with the default round_input=False keeps fp32 interpolated logits. The torch path, documented as the tests' reference and the fallback, therefore always rounds and diverges from the fused path."
-      },
-      {
-        "severity": "medium",
-        "title": "Single-program epilogue holds [next_pow2(B*C'), KP] tiles: register spills, and a compile failure past Triton's maximum tensor numel",
-        "root_cause": "The launch grid is (1,) with RP = next_pow2(B*C'). About ten live [RP, KP] fp32 tensors are held by one CTA with the default 4 warps."
-      }
-    ]
-  },
-  {
-    "blind_id": "BLIND-E60B60BF",
+    "blind_id": "BLIND-5D79A223",
     "snapshot_label": "S_bug5",
     "overall_verdict": "request_major_changes",
     "executive_rationale": "The fused compound loss, which is the headline feature, has three defects. (1) The bilinear right tap is clamped to `w` instead of `w-1`. Every upsampled row's last columns are interpolated wrongly, and the last plane reads and atomically writes one element past the buffer. (2) The CE term subtracts the label probability instead of the label logit, so the reported loss value is wrong while the gradient stays correct. (3) The one-launch epilogue, used by v6_triton/v6_precise and the compound path, drops the class-presence mask from `jac`. Absent classes therefore receive ACE gradient, which the reference zeroes. Further issues: int32 flat-offset overflow in all voxel kernels for large 3D batches; a size-1 device cache that thrashes, forces host syncs and breaks graph capture; a `round_input` flag that has no effect in the torch path; a v6 backward fake op that does not match the real output strides; and missing bound checks for activation='none'. The overall design is sound: in-register softmax, private per-block histograms and tiny saved state. Most fixes are one-liners. No kernels were executed for this audit; every finding comes from static analysis.",
@@ -265,7 +101,50 @@
     ]
   },
   {
-    "blind_id": "BLIND-B493D083",
+    "blind_id": "BLIND-2BE81F8F",
+    "snapshot_label": "S_bug5",
+    "overall_verdict": "reject_critical",
+    "executive_rationale": "Static analysis found four serious defects. (1) The fused bilinear tap clamps x1 to w instead of w-1. On every upsampled right-edge column this reads the wrong pixel or reads out of bounds, and the backward atomic_add writes out of bounds. (2) The fused CE forward subtracts the label probability instead of the label logit. (3) The Triton epilogue's reduction Jacobian ignores class presence, so absent classes get gradient although their loss term is masked out. (4) int32 offset arithmetic overflows on large orthomosaic-sized tensors. Smaller issues: a size-1 device cache that thrashes, a stride mismatch in a fake op, and a single-CTA epilogue capacity limit. Performance design (private histograms, O(1) binning, fused softmax) is sound, with headroom in the upsample-backward atomics and duplicate loads.",
+    "bug_titles_and_causes": [
+      {
+        "severity": "critical",
+        "title": "Bilinear right tap clamped to w instead of w-1: wrong logits, OOB read in forward, OOB atomic write in backward",
+        "root_cause": "PyTorch's upsample_bilinear2d uses x1 = x0 + (x0 < w-1 ? 1 : 0), so the right neighbour of the last column is the column itself. The kernel uses tl.minimum(x0 + 1, w). When upsampling (scale < 1), the last output columns have sx > w-1, so x0 = w-1 and lx > 0. Then i01/i11 = y*w + w, which is the first pixel of the next low-res row. For the last row this is plane offset h*w: the next channel/image plane, or past the end of the tensor for (b=B-1, c=C-1)."
+      },
+      {
+        "severity": "high",
+        "title": "Fused CE forward subtracts the label probability instead of the label logit",
+        "root_cause": "CE = logsumexp(x) - x_label. The kernel computes m + log(s), which is logsumexp, but takes x_label = sum_c y*p, which is the probability of the label class, not its logit. The backward uses the correct CE gradient s_ce*(p - y). So the gradient matches F.cross_entropy while the reported loss value does not, and the bug is invisible to gradient checks."
+      },
+      {
+        "severity": "high",
+        "title": "Reduction Jacobian omits class presence: absent classes receive ACE gradient",
+        "root_cause": "With IGNORE_EMPTY, the loss uses f*present*cls_w, but jac (d loss/d f) is stored as cls_w (/R). The reference (_reduction_jacobian over reduce_classes(f, present)) gives present*cls_w/R. Both branches of the if assign scale = cls_w, which shows the presence factor was dropped. Affects v6_triton, v6_precise and CompoundLoss (which consumes jac)."
+      },
+      {
+        "severity": "medium",
+        "title": "int32 overflow of flat offsets (b*C + c) * N for tensors >= 2^31 elements",
+        "root_cause": "tl.program_id is int32, and the scalar args C, N, LOW are specialized as int32 when each fits. Products like (b*C + chan)*LOW (compound L155/233), b*N (L160/238), (b*C + c)*N (soft_hist L124, hard_hist L94) and b*C*N (soft_bwd L60, hard_bwd L59, act L44) are computed in int32 and wrap. No host-side guard exists."
+      },
+      {
+        "severity": "medium",
+        "title": "lru_cache(maxsize=1) makes the 'built once per device' cache thrash, spawning a thread and syncing a stream per call",
+        "root_cause": "Each decorated builder (edge_table, soft_tables, _class_weight_tensor) keeps one entry. Alternating keys evicts the entry, and every miss starts a thread, allocates, and calls torch.cuda.current_stream(device).synchronize(). Alternating keys happens with different num_bins (e.g. a training loss K=20 plus a metric K=15), multiple devices in one process (DataParallel), or different class-weight tuples. The sync is a host sync in the hot path. During CUDA-graph capture, a miss issues a synchronize on another thread, which invalidates the capture."
+      },
+      {
+        "severity": "medium",
+        "title": "Fake kernel returns empty_like(input) (input strides) while the real op returns a contiguous tensor",
+        "root_cause": "_backward returns dx.view(input.shape) from as_kernel_input(...).contiguous(), which is always contiguous. The fake uses torch.empty_like(input), which preserves e.g. channels_last strides. compound.py explicitly avoids this ('contiguous, as the kernel (not empty_like)'); v6 does not."
+      },
+      {
+        "severity": "medium",
+        "title": "Single-program epilogue tile RP x KP has no capacity guard (Triton numel limit, register spills)",
+        "root_cause": "Everything is loaded as one [next_pow2(B*C'), next_pow2(K)] tile in a single CTA (grid (1,)). Triton rejects tensors with more than 2^20 elements. Well before that, about 3 loads plus 6 live tiles of that size spill heavily to local memory. Each new power-of-two RP also triggers a recompile. There is no fallback to the PyTorch coefficients path."
+      }
+    ]
+  },
+  {
+    "blind_id": "BLIND-57253E52",
     "snapshot_label": "S_bug5",
     "overall_verdict": "request_major_changes",
     "executive_rationale": "The fused compound and v6 paths are well structured and carefully commented, but static analysis finds several real defects. (1) The bilinear upsample tap clamps x1 to w instead of w-1. This causes out-of-bounds or wrong-row reads in the forward pass and out-of-bounds atomic writes in the backward pass for every upsampled input. (2) The fused cross-entropy subtracts the label probability instead of the label logit, so the reported loss is wrong and does not match its gradient. (3) The one-launch epilogue ignores class presence in the jacobian, so absent classes receive ACE gradient while being excluded from the loss. This affects v6_triton, v6_precise (the default) and the compound loss. The float64 gradcheck route bypasses the custom ops, which hides this. (4) The torch reference path ignores round_input=False for half inputs. (5) The v6 backward fake has a stride contract mismatch. (6) Kernel offsets can overflow int32. Further issues: missing input validation, cache thrashing, and an epilogue capacity cliff. Optimization headroom is in per-class tile extraction (O(C^2)), atomic contention, upsample-backward scatter atomics, and N-exact autotune keys.",
@@ -328,7 +207,209 @@
     ]
   },
   {
-    "blind_id": "BLIND-0C761AE4",
+    "blind_id": "BLIND-D21C04F9",
+    "snapshot_label": "S_bug5",
+    "overall_verdict": "request_major_changes",
+    "executive_rationale": "Static review found three high-impact defects in core paths. (1) The fused bilinear upsample clamps the right tap to w instead of w-1. This corrupts forward logits at the right border and makes the backward atomic_add write one element past dx for the last plane. (2) The one-launch epilogue omits the class-presence mask from jac. ACE gradients therefore flow to absent classes whenever ignore_empty_classes=True, which is the default config and affects v6_triton, v6_precise and CompoundLoss. (3) The fused CE value subtracts the label probability instead of the label logit, so the reported loss is wrong although the gradient is analytic and correct. Secondary issues: the PyTorch reference ignores round_input=False; int32 offsets overflow for large B*C*N; device_cache with maxsize=1 thrashes (thread spawn plus device sync) and can free tensors captured by CUDA graphs; the v6 backward fake strides differ from the real output. Most fixes are one-line and local. The kernel architecture (in-register softmax, private histograms, recompute-based backward) is sound.",
+    "bug_titles_and_causes": [
+      {
+        "severity": "critical",
+        "title": "Right bilinear tap clamped to w instead of w-1: wrong border logits and out-of-bounds atomic write",
+        "root_cause": "x1 = tl.minimum(x0 + 1, w) lets x1 == w when x0 == w-1. PyTorch's upsample_bilinear2d instead uses w1p = (w1 < input_width - 1) ? 1 : 0, i.e. x1 = x0 at the border. When upsampling, sx can exceed w-1 at the last full-res columns, so lx > 0 and the bogus tap carries real weight. i01 = y0*w + w then addresses pixel (y0+1, 0). For y0 = h-1 it addresses plane offset LOW, which is the next channel's or batch's plane, or one past the end of the tensor for the last plane."
+      },
+      {
+        "severity": "high",
+        "title": "jac ignores class-presence mask: ACE gradient leaks into absent classes",
+        "root_cause": "The forward multiplies f by present, but both branches set scale = cls_w (the IGNORE_EMPTY branch is a duplicate). The stored jac = d loss / d f is therefore cls_w/R for absent classes, where the reference (reduce_classes plus autograd, and v5's _reduction_jacobian) gives present*cls_w/R = 0."
+      },
+      {
+        "severity": "high",
+        "title": "Fused CE value uses label probability instead of label logit",
+        "root_cause": "CE should be logsumexp(x) - x_label. The kernel uses x_label = tl.sum(y * p, axis=0), which is p_label. The docstring and the comment both say 'logit of the label'. The backward uses the analytic (p - y), so gradients are correct but the returned loss value is not."
+      },
+      {
+        "severity": "medium",
+        "title": "PyTorch reference path always rounds upsampled half logits, ignoring round_input=False",
+        "root_cause": "upsampled(input, size) runs F.interpolate in the input dtype, so fp16/bf16 output is already rounded. up.to(input.dtype) under round_input is then a no-op, and there is no non-rounding branch. The fused path interpolates in fp32 and rounds only when ROUND is set."
+      },
+      {
+        "severity": "medium",
+        "title": "int32 element offsets overflow when B*C*N >= 2^31",
+        "root_cause": "program_id is i32, and N/C/LOW are specialized to i32 when each is < 2^31. Products such as (b*C + chan)*N (act.py:44), b*C*N (soft_bwd.py:60, hard_bwd.py:59), (b*C + c)*N (soft_hist.py:124) and (b*C + chan)*LOW (compound.py:155, 233) are evaluated in i32 and wrap. No host-side guard rejects such inputs."
+      },
+      {
+        "severity": "medium",
+        "title": "lru_cache(maxsize=1): thrashing spawns a thread and syncs the device per call, and eviction frees tensors baked into CUDA graphs",
+        "root_cause": "Each cached builder (edge_table, soft_tables, _class_weight_tensor) keeps one entry only. Alternating keys (two bin counts, two class-weight tuples, two devices) rebuild on every call. Each rebuild starts a thread, joins it, and calls current_stream().synchronize(). Eviction also drops the only reference to the previous tensor, whose device pointer may be embedded in a captured CUDA graph (reduce-overhead or manual torch.cuda.graph)."
+      },
+      {
+        "severity": "medium",
+        "title": "Fake kernel strides differ from real output for non-contiguous inputs",
+        "root_cause": "The real op returns dx.view(input.shape) of a contiguous [B,C,N] buffer, so it is always contiguous. The fake returns torch.empty_like(input), which preserves input strides (e.g. channels_last). compound.py explicitly avoids this mistake with new_empty(input.shape)."
+      },
+      {
+        "severity": "low",
+        "title": "Unmasked repl load past table end for p > 1+eps (activation='none')",
+        "root_cause": "h can equal 2K (p above the last half boundary), so repl_ptr + h + 2 = repl_ptr + 2K + 2 is one past the [2K+2] table. The reference raises an index error here; the kernel silently reads adjacent memory and produces garbage weights."
+      },
+      {
+        "severity": "low",
+        "title": "Stale docs: claims torch.softmax inputs and float32 dx",
+        "root_cause": "Bins are said to come from 'the same torch.softmax output', but the v5/v6 paths recompute softmax in-kernel (FROM_LOGITS). dx_ptr is documented as 'float32 output', but dx = empty_like(probs) has the logits' dtype. hard_bwd.py:9-11 has the same stale claim."
+      }
+    ]
+  },
+  {
+    "blind_id": "BLIND-78879259",
+    "snapshot_label": "S_bug5",
+    "overall_verdict": "reject_critical",
+    "executive_rationale": "Static review found five blocking defects. (1) The fused bilinear path clamps the right tap to w instead of w-1. Its forward reads the wrong pixel or one element past the tensor, and its backward atomic_adds outside dx. (2) The fused CE value subtracts p_label instead of x_label. (3) The Triton epilogue's jacobian omits the ignore_empty_classes mask, so absent classes get gradients their zero forward term does not justify. This affects v6_triton, v6_precise and CompoundLoss. (4) int32 flat offsets overflow above 2^31 elements. (5) The v6 backward fake reports strides that differ from the real output. Throughput is also limited by atomics: one atomic per bin per BLOCK, plus 4*C scattered atomics per pixel in the upsample backward. Large-C capacity is unsupported, so the code does not fit the stated LLM-logit context. No kernels were executed.",
+    "bug_titles_and_causes": [
+      {
+        "severity": "critical",
+        "title": "Right bilinear tap clamped to w instead of w-1: wrong reads and out-of-bounds atomic writes",
+        "root_cause": "The code sets x1 = min(x0 + 1, w), while y1 correctly uses h - 1. PyTorch's upsample_bilinear2d uses w1p = (w1 < in_w - 1) ? 1 : 0, which keeps the right tap at x0 on the last column. Here, when x0 == w-1, x1 == w, so i01 = y0*w + w and i11 = y1*w + w point to (y0+1, 0), or one past the (b,c) plane on the last row. Neither load nor atomic is protected, because mask only covers channel and pixel validity."
+      },
+      {
+        "severity": "high",
+        "title": "Cross-entropy value uses the label's probability instead of its logit",
+        "root_cause": "The quantity named x_label is computed as tl.sum(y * p, axis=0), which is the softmax probability of the label class. CE per pixel is logsumexp(x) - x_label = m + log(s) - x[label]. The module docstring (line 8) states 'logsumexp - x_label'. The backward uses ce*(p - y), which is the gradient of the true CE, so forward and backward disagree."
+      },
+      {
+        "severity": "high",
+        "title": "Reduction jacobian ignores the empty-class mask (gradient flows from classes masked out of the loss)",
+        "root_cause": "With IGNORE_EMPTY the forward multiplies f by present, but the stored jacobian is scale = cls_w in both branches. The reference (v2 _reduction_jacobian, autograd through reduce_classes: f * present * w) gives jac = present * w / R. Every consumer of the epilogue jac therefore backpropagates absent classes' ACE error, which contributes 0 to the forward value. The affected paths are v6_triton, v6_precise (the documented default) and compound_forward/compound_backward."
+      },
+      {
+        "severity": "high",
+        "title": "int32 flat offsets overflow for tensors above 2^31 elements (out-of-bounds loads/stores)",
+        "root_cause": "tl.program_id(1) is int32, and N/C/LOW are specialised as int32 when < 2^31. So b*C*N + chan*N + offs and (b*C + c)*N are computed in 32-bit and wrap before being added to the pointer. Nothing on the host checks or promotes this."
+      },
+      {
+        "severity": "medium",
+        "title": "Fake (meta) implementation returns empty_like(input) strides, while the real op returns a contiguous tensor",
+        "root_cause": "_backward builds dx with torch.empty_like(as_kernel_input(input)), which is contiguous [B,C,N], then .view(input.shape). For a channels_last or otherwise non-contiguous input, the real output is contiguous. torch.empty_like(input) preserves the input's strides. compound.py explicitly avoids this ('contiguous, as the kernel (not empty_like)'), but v6 does not."
+      },
+      {
+        "severity": "medium",
+        "title": "Single-CTA epilogue holds the whole [next_pow2(B*C'), KP] problem in registers: spills and scaling failure",
+        "root_cause": "The launch grid is (1,) with RP = next_pow2(B*C'). About 10 live [RP, KP] fp32 tensors are held in 4 warps: weight, sum_p, sum_y, safe, d, sign, denom, coef, nonempty and masks. A new binary is also compiled for every distinct RP."
+      },
+      {
+        "severity": "medium",
+        "title": "Out-of-range / ignore labels silently produce wrong CE, Dice and ACE instead of erroring or being ignored",
+        "root_cause": "Labels are never checked against [0, C) in the kernels or in CompoundLoss.forward. A pixel with label >= C or < 0 has y == 0 for all channels. It still adds logsumexp to the CE sum, is counted in the b*H*W denominator, gets CE gradient p - 0, and enters the ACE/Dice statistics as 'no class'. compound_torch (F.cross_entropy) raises a device-side assert for the same input, and has no ignore_index semantics."
+      },
+      {
+        "severity": "low",
+        "title": "round_input has no effect in the PyTorch reference; half inputs are always rounded",
+        "root_cause": "F.interpolate on an fp16/bf16 tensor outside autocast returns the input dtype, so the logits are already rounded. up.to(input.dtype) is then a no-op. The fused path with the default round_input=False does not round. The torch path, documented as 'the tests' reference', therefore always implements round_input=True for half inputs."
+      },
+      {
+        "severity": "low",
+        "title": "repl table read one element past the end when the half-bin index reaches 2K",
+        "root_cause": "repl has 2K+2 entries (indices 0..2K+1), but h ranges over 0..2K, so repl_ptr + h + 2 reaches index 2K+2. This happens for p > 1 + eps32: activation='none' with unnormalised inputs, or +inf, in both the DIRECT and compare-loop paths. The PyTorch reference raises an index error here; the kernel silently reads adjacent memory."
+      }
+    ]
+  },
+  {
+    "blind_id": "BLIND-E51C9F26",
+    "snapshot_label": "S_bug5",
+    "overall_verdict": "reject_critical",
+    "executive_rationale": "Static review found three defects in the headline fused paths. (1) The bilinear tap clamp in the fused compound upsample uses `min(x0+1, w)` instead of `w-1`. The forward then reads the wrong pixel, or memory past the end of the tensor. The backward atomically adds into the next row, the next channel, or past the end of the fp32 dx allocation. (2) The compound CE sum subtracts the label probability instead of the label logit, so the reported loss is wrong even though its gradient is correct. (3) The one-launch epilogue's reduction jacobian drops the empty-class mask, so v6_triton, v6_precise and the compound loss send ACE gradient through classes that contribute nothing to the loss. Further issues: int32 address overflow on large 3D volumes, a fake-kernel stride mismatch under torch.compile, a reference path that rounds differently from the fused path, and an out-of-bounds table read for p > 1. Performance is reasonable overall. The main costs are heavily contended upsample-backward atomics, a single-CTA epilogue that spills registers, int64 label copies, and a cache with maxsize=1 that rebuilds with a host sync.",
+    "bug_titles_and_causes": [
+      {
+        "severity": "critical",
+        "title": "Right bilinear tap clamped to w instead of w-1: wrong values and out-of-bounds read/atomic write",
+        "root_cause": "`x1 = tl.minimum(x0 + 1, w)` lets x1 equal w when x0 == w-1. Then `i01 = y0*w + w` and `i11 = y1*w + w` point to column 0 of the next low-res row. For y == h-1 they point to the first element of the next (b, c) plane, or past the end of the tensor for the last plane. PyTorch's upsample_bilinear2d uses `w1p = (w1 < in_w - 1) ? 1 : 0`, i.e. x1 = min(x0+1, w-1). The load and atomic masks only cover channel and pixel validity, not tap validity."
+      },
+      {
+        "severity": "high",
+        "title": "CE sum uses the label probability instead of the label logit",
+        "root_cause": "`x_label = tl.sum(y * p, axis=0)` gathers p[label]. Cross-entropy is logsumexp(x) - x[label] = m + log(s) - x[label], as the module docstring itself states. The kernel therefore computes m + log(s) - p_label."
+      },
+      {
+        "severity": "high",
+        "title": "Reduction jacobian ignores the empty-class mask (both IGNORE_EMPTY branches identical)",
+        "root_cause": "With IGNORE_EMPTY the loss uses f * present * cls_w, so d loss / d f = present * cls_w (/R for mean). The kernel sets `scale = cls_w` in both branches, so jac never multiplies by `present`. v2's `_reduction_jacobian` (autograd through reduce_classes) yields present * w."
+      },
+      {
+        "severity": "medium",
+        "title": "int32 address arithmetic overflows for B*C*N >= 2^31",
+        "root_cause": "`b = tl.program_id(1)` is int32, and N and C are int32 scalar args. `(b * C + c) * N` (and `b * C * N + chan * N + offs` in the bwd kernels) is therefore computed in int32 and wraps once the flat element index exceeds 2^31 - 1. The code explicitly targets 256^3 volumes."
+      },
+      {
+        "severity": "medium",
+        "title": "Fake kernel returns empty_like(input) strides while the real op returns a contiguous tensor",
+        "root_cause": "The real `_backward` returns `dx.view(input.shape).to(input.dtype)`, and dx comes from a contiguous [B, C, N] buffer. `torch.empty_like(input)` preserves the input's strides, e.g. channels_last. compound.py explicitly avoids this mistake with new_empty, but v6 does not."
+      },
+      {
+        "severity": "low",
+        "title": "PyTorch reference path always rounds half-precision upsampled logits, contradicting round_input=False",
+        "root_cause": "F.interpolate on fp16/bf16 input returns fp16/bf16, so `up` is already rounded. The `if config.round_input: up = up.to(input.dtype)` branch is a no-op, and with round_input=False the reference still rounds. The fused kernel does not round (ROUND=False), so the two paths differ by default for half logits."
+      },
+      {
+        "severity": "low",
+        "title": "Out-of-bounds repl-table read for p > 1+eps (activation='none' or +inf)",
+        "root_cause": "h counts half boundaries, so h is in [0, 2K]. sorted_count clamps it to n = 2K, and the compare loop can also reach 2K. repl has 2K+2 entries (indices 0..2K+1), but `tl.load(repl_ptr + h + 2)` reads index 2K+2 when h = 2K. The load is unmasked. The PyTorch reference raises on the same index; the kernel silently reads garbage."
+      }
+    ]
+  },
+  {
+    "blind_id": "BLIND-62DDE841",
+    "snapshot_label": "S_bug5",
+    "overall_verdict": "reject_critical",
+    "executive_rationale": "The fused compound path (the stated production path) has three correctness defects, all found by static analysis; no CUDA code was executed. (1) Bilinear tap x1 is clamped to w instead of w-1. Every upsampled call therefore reads the wrong pixel at the right edge and, on the last row, the next plane or past the end of the tensor; the backward atomic_add then writes there. (2) The CE forward subtracts the label probability instead of the label logit, so the reported loss is wrong while the gradient is right. (3) The one-launch epilogue drops the class-presence mask from jac, so absent classes receive ACE gradient. This also affects v6_triton/v6_precise. Further issues: int32 offset overflow at large B*C*N (out-of-bounds reads and writes), a no-op round_input flag in the PyTorch reference, a fake-kernel stride mismatch, and a device cache of size 1 that thrashes and forces host syncs. The epilogue runs as a single program and the [C_pow2, BLOCK] channel tiles rule out vocabulary-sized C.",
+    "bug_titles_and_causes": [
+      {
+        "severity": "critical",
+        "title": "Bilinear right tap clamped to w instead of w-1: wrong pixel, cross-plane and out-of-bounds read, out-of-bounds atomic write",
+        "root_cause": "x1 = tl.minimum(x0 + 1, w) allows x1 == w. PyTorch's upsample_bilinear2d uses w1p = (w1 < input_width - 1) ? 1 : 0, so x1 <= w-1. When x0 == w-1, i01 = y0*w + w and i11 = y1*w + w point to column 0 of the next row. On the last low-res row they point to offset h*w, the first element of the next (b,c) plane, or past the end of the tensor for the last plane."
+      },
+      {
+        "severity": "high",
+        "title": "CE forward subtracts the label probability instead of the label logit",
+        "root_cause": "x_label = tl.sum(y * p, axis=0) selects p[label], but cross entropy is logsumexp(x) - x[label]. The comment states the intent ('logit of the label'), but the code uses the softmax output p instead of the logit tile x."
+      },
+      {
+        "severity": "high",
+        "title": "Reduction jacobian ignores class presence: absent classes get nonzero ACE gradient",
+        "root_cause": "With IGNORE_EMPTY, the loss uses f*present*cls_w, so d loss / d f = present*cls_w (/R). The kernel sets scale = cls_w in both branches and never multiplies by present, so jac = cls_w/R for absent classes. v2's _reduction_jacobian (autograd through reduce_classes) correctly yields 0 there."
+      },
+      {
+        "severity": "high",
+        "title": "int32 offset arithmetic overflows for B*C*N >= 2^31 (out-of-bounds loads, stores and atomics)",
+        "root_cause": "tl.program_id returns int32, and N/C/LOW are specialized as i32 when they fit. As a result, (b*C + chan)*LOW, b*N + offs, b*C*N + chan*N + offs and (b*C + c)*N are all computed in int32. They wrap, and the negative offsets are added to the pointers."
+      },
+      {
+        "severity": "medium",
+        "title": "round_input=False is a no-op in the PyTorch reference: it always rounds half-precision upsampled logits",
+        "root_cause": "F.interpolate on fp16/bf16 input returns the input dtype, so the upsampled logits are already rounded before .float(). The 'if config.round_input: up = up.to(input.dtype)' branch changes nothing. The fused kernel with ROUND=False interpolates in fp32 without rounding, so the reference does not model the default configuration."
+      },
+      {
+        "severity": "medium",
+        "title": "Fake backward returns empty_like (preserves strides) but the real op returns a contiguous tensor",
+        "root_cause": "The real _backward returns dx.view(input.shape).to(input.dtype) built from as_kernel_input(input).contiguous(), which is always contiguous. torch.empty_like(input) keeps channels_last or other strides. compound.py fixed this exact issue with input.new_empty(input.shape); v6 did not."
+      },
+      {
+        "severity": "medium",
+        "title": "lru_cache(maxsize=1) thrashes across devices or bin counts: thread spawn plus stream synchronize per call, illegal during graph capture",
+        "root_cause": "Each cached builder (edge_table, soft_tables, _class_weight_tensor) holds a single entry. Alternating keys force a rebuild on every call. The rebuild spawns a thread, launches linspace/cat and calls current_stream.synchronize(). The device-cache design exists to stay CUDA-graph safe, but a miss during capture issues a cross-thread synchronize, which global-mode stream capture rejects."
+      },
+      {
+        "severity": "medium",
+        "title": "Single-program epilogue loads an [RP, KP] tile: compile failure or heavy spills once B*C' is large",
+        "root_cause": "grid=(1,) with RP = next_pow2(B*C') materialises three [RP, KP] fp32 tiles in one CTA. Triton caps tensor numel at 2^20. RP is a constexpr, so every distinct B*C' (for example a smaller last batch) triggers a recompile."
+      },
+      {
+        "severity": "low",
+        "title": "Unmasked repl[h + 2] load is out of bounds when p exceeds the last half boundary",
+        "root_cause": "repl has 2K+2 entries (indices 0..2K+1), but h ranges over 0..2K, so h+2 can reach 2K+2. This is unreachable for softmax/sigmoid output (p <= 1 < 1+eps). It is reachable with activation='none' and inputs > 1+eps or +inf: sorted_count returns 2K and the load reads past the table. The torch reference raises an index error in the same case; the kernel silently reads garbage."
+      }
+    ]
+  },
+  {
+    "blind_id": "BLIND-C55A2614",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "The kernel design is sound: fused softmax, O(1) bin index, private histograms and custom-op wrapping. The flagship fused compound path has four correctness defects. (1) The bilinear tap clamp x1 = min(x0+1, w) is off by one. On upsampled inputs this reads the wrong logits, and in the backward pass it atomically writes one element past the dx allocation. (2) The forward CE uses the label probability instead of the label logit, so the reported loss is wrong while its gradient is right. (3) The Triton epilogue's jac ignores the class-presence mask, so absent classes receive ACE gradient that the loss excludes. This affects v6_triton, v6_precise and compound. (4) The torch reference path always rounds half-precision upsampling, so round_input is dead there. There are also secondary issues: a size-1 device cache that thrashes with a host sync on every miss, a fake-tensor stride mismatch in v6_backward, missing input validation, and a single-program epilogue that cannot scale. Every finding is from static analysis; no CUDA code was run.",
@@ -381,7 +462,219 @@
     ]
   },
   {
-    "blind_id": "BLIND-F5EE785E",
+    "blind_id": "BLIND-435D208F",
+    "snapshot_label": "S_bug5",
+    "overall_verdict": "reject_critical",
+    "executive_rationale": "Static analysis only; no kernels were run. The fused compound path has three defects. First, a bilinear tap clamp error (x1 = min(x0+1, w)) gives wrong logits at the right image border and an out-of-bounds atomic write in the upsample backward. Second, the forward CE subtracts the label probability instead of the label logit, so the reported loss does not match its own gradient. Third, the Triton epilogue drops the class-presence mask from jac, which corrupts gradients for v6_triton, v6_precise and CompoundLoss whenever a class is absent from an image. Secondary issues: a size-1 LRU device cache that thrashes and can free tables a CUDA graph still uses, a fake/real stride mismatch in v6_backward, missing batch validation, int32 offset overflow, and a single-CTA epilogue that does not scale. Most fixes are one-line patches. Optimization headroom is mainly in reducing atomic contention and fusing the host-side scalar math into the epilogue.",
+    "bug_titles_and_causes": [
+      {
+        "severity": "critical",
+        "title": "Right bilinear tap clamped to w instead of w-1: wrong border logits and out-of-bounds atomic writes",
+        "root_cause": "The right tap is clamped with x1 = tl.minimum(x0 + 1, w); the row tap y1 is correctly clamped to h - 1. PyTorch's upsample_bilinear2d uses w1p = (w1 < in_w - 1) ? 1 : 0, which keeps x1 = x0 at the last column. With x0 = w-1, i01 and i11 become y*w + w. That index is the first pixel of the next row, or for the last row h*w, which lies past the (b, c) plane. For the last plane it lies past the end of the tensor."
+      },
+      {
+        "severity": "high",
+        "title": "Forward CE subtracts the label probability instead of the label logit",
+        "root_cause": "The line x_label = tl.sum(y * p, axis=0) selects the softmax probability of the label class. Cross-entropy is logsumexp(x) - x[label], so the sum must use the float32 logit tile x. The backward kernel uses ce * (p - y), which is the gradient of the true CE. As a result the reported loss and the gradient no longer correspond to the same function."
+      },
+      {
+        "severity": "high",
+        "title": "jac ignores the empty-class mask: absent classes receive gradient although their loss term is multiplied by 0",
+        "root_cause": "When IGNORE_EMPTY is set, f is multiplied by present, but scale = cls_w is assigned in both branches, so jac = cls_w (/R). The reference _reduction_jacobian differentiates reduce_classes, which gives present * w (/R)."
+      },
+      {
+        "severity": "medium",
+        "title": "lru_cache(maxsize=1) thrashes across configs/devices: per-call thread spawn and sync, and freed tables can stay referenced by captured CUDA graphs",
+        "root_cause": "Each cached builder keeps only one (args, device) entry. soft_tables, edge_table and _class_weight_tensor are keyed by num_bins, weights and device. Two loss instances with different num_bins, the hard and soft variants used in the same step, or DataParallel replicas on several GPUs therefore evict each other on every call. Each miss spawns a thread and calls stream.synchronize(), which is a host sync. Eviction also drops the last reference to a table whose raw pointer was baked into a CUDA graph captured through the opaque custom op."
+      },
+      {
+        "severity": "medium",
+        "title": "Fake kernel returns empty_like(input) strides while the real op returns a contiguous view",
+        "root_cause": "_backward computes on as_kernel_input(input), which is contiguous [B, C, N], and returns dx.view(input.shape). The fake implementation uses torch.empty_like(input), which preserves non-contiguous layouts such as channels_last. compound.py's fake explicitly uses new_empty for this reason. The real output is also a view of an internal buffer, which the forward op deliberately avoids with clone()."
+      },
+      {
+        "severity": "medium",
+        "title": "No batch-size check between logits and labels: the kernels read labels out of bounds",
+        "root_cause": "forward checks only the ranks and target.shape[1] == 1. The kernel grid uses the input batch (program_id(1) < B_input) and indexes labels_ptr + b*N, where N = H*W comes from the target."
+      },
+      {
+        "severity": "medium",
+        "title": "int32 offset arithmetic overflows for tensors with more than 2^31 elements",
+        "root_cause": "program_id and the integer arguments are int32. The expressions (b*C + chan)*LOW, b*N + offs, and in soft_bwd/hard_bwd b*C*N + chan*N, are computed in int32 and wrap when B*C*N >= 2^31. The host side has no guard."
+      },
+      {
+        "severity": "low",
+        "title": "round_input is a no-op in the torch path, which always rounds half-precision upsampled logits",
+        "root_cause": "F.interpolate returns input.dtype, so `up` is already fp16/bf16 and up.to(input.dtype) does nothing. The fused path with the default round_input=False keeps fp32 interpolated logits. The torch path, documented as the tests' reference and the fallback, therefore always rounds and diverges from the fused path."
+      },
+      {
+        "severity": "medium",
+        "title": "Single-program epilogue holds [next_pow2(B*C'), KP] tiles: register spills, and a compile failure past Triton's maximum tensor numel",
+        "root_cause": "The launch grid is (1,) with RP = next_pow2(B*C'). About ten live [RP, KP] fp32 tensors are held by one CTA with the default 4 warps."
+      }
+    ]
+  },
+  {
+    "blind_id": "BLIND-4198A998",
+    "snapshot_label": "S_bug5",
+    "overall_verdict": "reject_critical",
+    "executive_rationale": "Four defects need fixing before merge. (1) The fused bilinear upsample clamps the right tap to w instead of w-1. This reads and atomically writes the wrong logits, and the last plane goes one element past the buffer. (2) The fused CE forward subtracts the label probability instead of the label logit. (3) The Triton epilogue drops the empty-class mask from jac, so v6_triton, v6_precise and CompoundLoss produce gradients that do not match the loss. (4) The v6_backward fake tensor's strides differ from the real output for channels_last inputs. Also: int32 offset overflow on large volumes, LRU(1) device-cache thrash, and missing target validation on the fused path. The kernel design is otherwise sound and memory-efficient.",
+    "bug_titles_and_causes": [
+      {
+        "severity": "critical",
+        "title": "Right bilinear tap clamped to w instead of w-1: wrong logits, cross-plane corruption and OOB atomic write",
+        "root_cause": "PyTorch's upsample_bilinear2d uses x1 = x0 + (x0 < w-1 ? 1 : 0), so x1 <= w-1. The kernel uses tl.minimum(x0 + 1, w), unlike y1 on the line above, which uses h - 1. At the right border, x0 = w-1 and x1 = w, so i01/i11 = y*w + w. That is the first pixel of the next row, or for y = h-1 the first element of the next (b, c) plane. The weight lx is nonzero there: when upsampling (scale < 1), lx = 0.5 - scale/2 > 0. Both the forward loads and the backward atomic_adds use these taps. Loads are masked only by channel and voxel validity, not by tap bounds."
+      },
+      {
+        "severity": "high",
+        "title": "CE forward subtracts the label probability instead of the label logit",
+        "root_cause": "The comment says 'logsumexp - logit of the label', but the code computes x_label = tl.sum(y * p, axis=0). That gives m + log(s) - p_y, while cross-entropy is m + log(s) - x_y. The backward uses ce * (p - y), which is the gradient of the true CE. The reported loss is therefore wrong, and it is inconsistent with the gradient."
+      },
+      {
+        "severity": "high",
+        "title": "Reduction jacobian ignores the empty-class mask: gradient flows from classes that do not count in the loss",
+        "root_cause": "With IGNORE_EMPTY, the loss uses f * present, so d loss / d f = present * w / R. Both branches set scale = cls_w, so jac = w / R even for absent classes. The reference (_reduction_jacobian, which differentiates through reduce_classes with present) gives 0 for absent classes. This affects v6_triton, v6_precise (the documented default) and CompoundLoss (g = jac * ace_weight * grad)."
+      },
+      {
+        "severity": "medium",
+        "title": "Fake kernel's strides differ from the real kernel's for non-contiguous (channels_last) inputs",
+        "root_cause": "The real op returns dx.view(input.shape) from a contiguous [B,C,N] buffer, which is always contiguous. The fake returns torch.empty_like(input), which keeps channels_last or other strides. Under torch.compile, AOTAutograd and Inductor plan with the fake's strides. compound.py's fake avoids this deliberately ('contiguous, as the kernel (not empty_like)'); v6 does not."
+      },
+      {
+        "severity": "medium",
+        "title": "LRU(maxsize=1) device cache thrashes on alternating keys: thread spawn plus stream sync per call, and freed tensors under CUDA graphs",
+        "root_cause": "Each cached builder (soft_tables, edge_table, _class_weight_tensor) keeps one entry. Two losses with different num_bins, or different C' (for example CompoundLoss plus a v6 metric with include_background=False), or two devices, evict each other on every call. Each miss spawns a thread and calls synchronize(), which is a host sync. Each eviction drops the only Python reference to a table whose device pointer may already be baked into a captured CUDA graph."
+      },
+      {
+        "severity": "medium",
+        "title": "int32 offset arithmetic overflows for B*C*N >= 2^31",
+        "root_cause": "b = tl.program_id(1) is i32, and N, C are specialized as i32 when below 2^31. So (b*C + c)*N in soft_hist, b*C*N + chan*N in soft_bwd/hard_bwd, and (b*C + chan)*LOW in compound are computed in 32 bits and wrap. The code explicitly targets 256^3 volumes (grid-axis comment) but does not widen offsets."
+      },
+      {
+        "severity": "low",
+        "title": "Torch reference path always rounds half-precision upsampled logits, so round_input=False is not modelled",
+        "root_cause": "F.interpolate on fp16/bf16 input returns fp16/bf16, which is already rounded. The code then casts up.to(input.dtype), which is a no-op, and only afterwards calls .float(). The fused default (round_input=False) keeps the interpolated value in fp32. The torch path, which is documented as the tests' reference, therefore implements round_input=True semantics regardless of the flag."
+      },
+      {
+        "severity": "medium",
+        "title": "Fused path does not validate target batch size or device: out-of-bounds label reads",
+        "root_cause": "Only the ranks and target.shape[1] are checked. The kernels index labels_ptr + b*N + offs for b in [0, input.shape[0]). If target has fewer batch items than input, or lives on another device, the kernels read out of bounds or fault. The torch path raises in cross_entropy instead. fused_supported checks only input."
+      },
+      {
+        "severity": "low",
+        "title": "Stale docs: describe a torch.softmax input and float32 dx, but v5/v6 recompute softmax in-kernel and write dx in the logits dtype",
+        "root_cause": "The docstring says the bins come from 'the same torch.softmax output', and dx_ptr is annotated 'float32 output'. With FROM_LOGITS the activation is recomputed in-kernel via act.py. dx = empty_like(probs) has the logits' dtype (fp16/bf16). hard_bwd.py has the same stale note (L9-11)."
+      }
+    ]
+  },
+  {
+    "blind_id": "BLIND-E016B6CA",
+    "snapshot_label": "S_bug5",
+    "overall_verdict": "reject_critical",
+    "executive_rationale": "Three defects block approval. (1) The fused bilinear path clamps the right column tap to `w` instead of `w - 1`. This reads wrong logits and, in the backward pass, issues atomic writes outside the dx buffer whenever the loss upsamples. (2) The fused CE subtracts the label probability instead of the label logit, so the reported loss value is wrong. (3) The one-launch epilogue omits the class-presence mask from `jac`, so v6_triton, v6_precise and CompoundLoss send gradient to classes that are absent from the target. Smaller issues: the fake kernel's output strides differ from the real kernel's, the torch reference path's rounding branch is dead, the device-constant cache thrashes and synchronizes the host, offsets are computed in int32, and the epilogue kernel uses a single program for all rows. The binning, softmax and Dice/CE gradient math is otherwise sound and carefully matched to the reference.",
+    "bug_titles_and_causes": [
+      {
+        "severity": "critical",
+        "title": "Bilinear right tap clamped to w instead of w-1: wrong logits and out-of-bounds atomic writes",
+        "root_cause": "`x1 = tl.minimum(x0 + 1, w)` lets x1 equal w. PyTorch's upsample_bilinear2d uses `w1p = (x0 < w - 1) ? 1 : 0`, i.e. x1 = min(x0 + 1, w - 1), which is what the y1 line already does."
+      },
+      {
+        "severity": "high",
+        "title": "Fused cross-entropy subtracts the label probability instead of the label logit",
+        "root_cause": "`x_label = tl.sum(y * p, axis=0)` selects p (the softmax output) at the label channel. CE is logsumexp(x) - x_label, and logsumexp is computed as m + log(s), so the subtracted term must come from the logit tile x."
+      },
+      {
+        "severity": "high",
+        "title": "Reduction jacobian ignores the empty-class mask (gradient flows from absent classes)",
+        "root_cause": "With IGNORE_EMPTY the loss uses f * present * cls_w, but `scale` (stored as jac = dL/df) is set to cls_w in both branches. The present factor is never applied to scale."
+      },
+      {
+        "severity": "medium",
+        "title": "Fake kernel's output strides differ from the real kernel's for non-contiguous inputs",
+        "root_cause": "The real op returns `dx.view(input.shape)` of a contiguous [B,C,N] buffer, so the result is always contiguous. The fake returns `torch.empty_like(input)`, which preserves input strides (e.g. channels_last). compound.py fixes exactly this ('contiguous, as the kernel (not empty_like)'); v6 does not."
+      },
+      {
+        "severity": "medium",
+        "title": "round_input branch is dead: the torch reference always rounds half-precision upsampled logits",
+        "root_cause": "F.interpolate on fp16/bf16 input already returns fp16/bf16 (rounded), so `up.to(input.dtype)` is a no-op. With round_input=False (the default) the torch path still rounds, while the fused kernel interpolates in fp32 without rounding."
+      },
+      {
+        "severity": "medium",
+        "title": "lru_cache(maxsize=1) thrashes, spawning a thread and a host sync on every call",
+        "root_cause": "Each cached builder (edge_table, soft_tables, _class_weight_tensor) keeps one entry. Alternating keys evict each other: two losses with different num_bins, different class weights, or one process driving several GPUs. Each miss spawns a thread, launches allocations and calls stream.synchronize()."
+      },
+      {
+        "severity": "medium",
+        "title": "Int32 offset arithmetic overflows for tensors with more than 2^31 elements",
+        "root_cause": "`(b * C + chan) * LOW`, `b * N` and the analogous `b * C * N + chan * N` in soft_bwd/hard_bwd are computed in int32. program_id is i32, and N/C/LOW are i32 when below 2^31, so the products wrap. There is no host-side guard."
+      },
+      {
+        "severity": "medium",
+        "title": "Single-program epilogue over all B*C rows: register spills, then compile failure at scale",
+        "root_cause": "The kernel holds [RP, KP] tiles (RP = next_pow2(B*C')) for about 8 live tensors in a single CTA (grid (1,), default 4 warps). Register use grows linearly with B*C, and Triton's 2^20-element tensor limit is exceeded for large B*C*K."
+      },
+      {
+        "severity": "low",
+        "title": "No batch/device validation before raw-pointer kernels; impl='fused' bypasses the support check",
+        "root_cause": "The fused path never checks target.shape[0] == input.shape[0], that target is on input's device, or that fused_supported(input) holds when impl='fused'."
+      },
+      {
+        "severity": "low",
+        "title": "Stale docstring: claims bins come from the same torch.softmax output",
+        "root_cause": "The docstring says bins come 'on the same torch.softmax output'. v5/v6 call this kernel with from_logits=True, recomputing softmax in-kernel with Triton exp, which act.py says can differ from torch.softmax by about 1 ulp. hard_bwd.py lines 9-11 carry the same stale claim, and v6_triton.py refers to a nonexistent module.py."
+      }
+    ]
+  },
+  {
+    "blind_id": "BLIND-677C5B79",
+    "snapshot_label": "S_bug5",
+    "overall_verdict": "request_major_changes",
+    "executive_rationale": "Most of the fused design holds up under static analysis: the softmax and soft-binning math, the Dice coefficients, the CE gradient, autotune reset_to_zero and the custom-op fakes. Several small defects still produce wrong results. (1) The bilinear tap x1 is clamped to w instead of w-1. This corrupts the rightmost output columns of every row and reads, and atomically writes, one element past the last logit plane in the backward pass. (2) The fused CE forward subtracts the label probability instead of the label logit, so the reported loss is wrong while the gradient is right. (3) The one-launch epilogue omits the class-presence mask from jac. Absent classes therefore receive ACE gradient that the reference zeroes, so v6_triton, v6_precise and the fused compound loss diverge from v6_index and compound_torch. Further issues: int32 offset overflow on large tiles, a device_cache with maxsize=1 that thrashes and forces host syncs, and no batch-shape validation before raw pointer indexing. Each fix is small, but the first three affect the default training configuration.",
+    "bug_titles_and_causes": [
+      {
+        "severity": "critical",
+        "title": "Bilinear right tap clamped to w instead of w-1: wrong edge logits plus out-of-bounds read and atomic write",
+        "root_cause": "x1 = tl.minimum(x0 + 1, w) allows x1 == w, one column past the row. PyTorch's upsample_bilinear2d uses w1p = (w1 < in_w - 1) ? 1 : 0, i.e. x1 = min(x0 + 1, w - 1), as the y direction here already does (y1 = min(y0 + 1, h - 1)). When x0 == w-1 the weight lx = sx - (w-1) is non-zero for upsampling, because sx can reach w - scale/2 - 0.5 > w-1 when scale < 1."
+      },
+      {
+        "severity": "high",
+        "title": "Fused CE forward subtracts the label probability, not the label logit",
+        "root_cause": "x_label = tl.sum(y * p, axis=0) selects the softmax probability of the true class. Cross-entropy is logsumexp(x) - x_label, as the comment on line 163 and F.cross_entropy in compound_torch both state."
+      },
+      {
+        "severity": "high",
+        "title": "Reduction jacobian ignores class presence: absent classes get non-zero ACE gradient",
+        "root_cause": "With IGNORE_EMPTY the loss uses f*present*cls_w, but the stored jacobian is scale = cls_w (divided by R for mean) with no present factor. The reference _reduction_jacobian differentiates reduce_classes and yields present*w/R."
+      },
+      {
+        "severity": "medium",
+        "title": "int32 offset arithmetic overflows for large B*C*N",
+        "root_cause": "b = tl.program_id(1) is int32, and N, C and LOW are passed as int32 scalars. Expressions such as plane = (b*C + chan)*LOW (lines 155 and 233), labels_ptr + b*N (lines 160 and 238) and the dx store at line 272 are computed in int32 and wrap once B*C*N >= 2^31. soft_hist.py:124, soft_bwd.py:60 and hard_bwd.py:59 use the same pattern."
+      },
+      {
+        "severity": "medium",
+        "title": "maxsize=1 cache thrashes across bin counts or devices, forcing a thread spawn and stream sync per call",
+        "root_cause": "functools.lru_cache(maxsize=1) holds only the last (num_bins, device) or (weights, device) key. Any alternation evicts the entry. Each rebuild starts a thread, launches linspace/cat/tensor-copy kernels and calls current_stream.synchronize(). This is a blocking host sync, and it is illegal during CUDA graph capture."
+      },
+      {
+        "severity": "medium",
+        "title": "No batch or device validation before raw-pointer kernels: out-of-bounds label reads",
+        "root_cause": "forward checks only ranks and target.shape[1]. The kernels launch grid axis 1 = input.shape[0] and read labels_ptr + b*N with N taken from target. If target.shape[0] != input.shape[0], or target lives on another device, the Triton kernels read out of bounds or fault. The PyTorch path would instead raise a shape error."
+      },
+      {
+        "severity": "low",
+        "title": "PyTorch reference path always rounds the fp16/bf16 upsample, ignoring round_input=False",
+        "root_cause": "F.interpolate on a half tensor returns a half tensor, so up is already rounded before .float(). With the default round_input=False the fused kernel keeps the fp32 interpolation (ROUND=False). The 'reference' used by tests and the CPU fallback therefore computes a different function than the fused path, and line 81 is a no-op."
+      },
+      {
+        "severity": "low",
+        "title": "Single-program epilogue fails to compile beyond 2^20 elements and spills well before",
+        "root_cause": "The whole [RP, KP] = [next_pow2(B*C'), next_pow2(K)] statistics tile is materialised in one CTA with default num_warps=4 (launch grid (1,)). Triton rejects tensors with more than 2^20 elements. Below that limit, three loaded tiles plus about 8 live temporaries per element across 128 threads spill heavily to local memory."
+      }
+    ]
+  },
+  {
+    "blind_id": "BLIND-BD1BDEC1",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "This code is a 2D segmentation compound loss (bilinear upsample, Dice, CE, soft mL1-ACE over [B,C,H,W]); it is not structured for LLM vocab-scale C. Three defects alone justify rejection. (1) The fused bilinear path clamps the right tap to w instead of w-1. This misroutes forward values and gradients on every upsampled call, and the last (b,c) plane reads and atomically writes one element past the buffer. (2) The CE term subtracts p_label instead of x_label, so the reported loss is wrong while the gradient matches true CE. (3) The epilogue's jac omits the class-presence mask, so absent classes receive ACE gradient on the default v6_precise/v6_triton and compound paths. Further issues: int32 address overflow above 2^31 elements, a fake/real stride mismatch in v6_backward, single-CTA epilogue capacity limits, a maxsize=1 device-cache thrash/reuse race, and an OOB table read for p>1+eps. All findings come from static analysis; no CUDA execution or benchmarks were performed.",

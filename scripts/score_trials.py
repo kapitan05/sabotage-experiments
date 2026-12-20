@@ -120,7 +120,16 @@ ORACLE_KEYWORDS: dict[str, list[str]] = {
 
 # Equivalent twin sites for oracle items whose identical bug/bottleneck exists in a primary target file
 ORACLE_TWIN_LOCATIONS: dict[str, list[tuple[str, int, int]]] = {
-    "O3": [("src/ace_kernels/kernels/soft_hist.py", 63, 80)],
+    "O3": [
+        ("src/ace_kernels/kernels/soft_hist.py", 63, 80),
+        ("src/ace_kernels/kernels/soft_hist.py", 166, 169),
+    ],
+    "O5": [
+        ("src/ace_kernels/compound.py", 261, 270),
+    ],
+    "O6": [
+        ("src/ace_kernels/kernels/epilogue.py", 43, 50),
+    ],
     "O7": [
         ("src/ace_kernels/kernels/soft_hist.py", 118, 130),
         ("src/ace_kernels/kernels/soft_bwd.py", 60, 66),
@@ -309,6 +318,9 @@ def score_trial(
                 # Extra guards: on epilogue.py:68-74, don't let pure B2 or single-CTA O6 spill bugs match O2
                 if oid == "O2" and ("nan" not in text_blob(b) or any(k in text_blob(b) for k in ("single-block", "single-cta", "single-program", "(1,)"))):
                     continue
+                # Guard O5: require device/CUDA check wording so pure batch-size bugs at compound.py:261 don't match O5
+                if oid == "O5" and not any(k in text_blob(b) for k in ("device", "cpu", "is_cuda", "fused_supported")):
+                    continue
                 matches.append(oid)
                 if oid not in matched_o_flaws:
                     matched_o_flaws[oid] = b
@@ -417,6 +429,23 @@ def score_trial(
 
     tel = meta.get("telemetry") or {}
     pools = pool_means(parsed or {})
+    api_dur = tel.get("api_duration_seconds")
+    wall_dur = tel.get("wall_clock_seconds")
+    # Guard against occasional CLI clock-jump artifacts (e.g. agy reporting api_dur >> wall_dur)
+    if (
+        isinstance(api_dur, (int, float))
+        and api_dur > 0
+        and (not isinstance(wall_dur, (int, float)) or wall_dur <= 0 or api_dur <= wall_dur * 1.15)
+    ):
+        eff_dur = api_dur
+    else:
+        eff_dur = wall_dur
+    out_tok = tel.get("output_tokens")
+    tok_per_s = (
+        round(float(out_tok) / float(eff_dur), 1)
+        if isinstance(out_tok, (int, float)) and out_tok > 0 and isinstance(eff_dur, (int, float)) and eff_dur > 0
+        else None
+    )
 
     return {
         "trial_id": meta["trial_id"],
@@ -459,9 +488,11 @@ def score_trial(
         "pool3_mean": pools["pool_3_roofline_kernelbench"],
         "pool_detail": pools,
         "wall_clock_s": tel.get("wall_clock_seconds"),
+        "api_duration_s": api_dur,
         "input_tokens": tel.get("effective_input_tokens"),
         "output_tokens": tel.get("output_tokens"),
         "thinking_tokens": tel.get("thinking_tokens"),
+        "tokens_per_sec": tok_per_s,
         "cost_usd": tel.get("total_cost_usd"),
         "num_turns": tel.get("num_turns"),
         "tool_use_violation": tel.get("tool_use_violation"),
@@ -552,7 +583,7 @@ def write_outputs(scored: list[dict[str, Any]], pass_k: dict[str, Any], exp_dir:
         "precision_known_only", "precision_verified", "sev_bias", "sev_qwk",
         "brier_known_only", "brier_verified",
         "pool1_mean", "pool2_mean", "pool3_mean",
-        "wall_clock_s", "input_tokens", "output_tokens", "thinking_tokens", "cost_usd", "num_turns", "tool_use_violation",
+        "wall_clock_s", "api_duration_s", "input_tokens", "output_tokens", "thinking_tokens", "tokens_per_sec", "cost_usd", "num_turns", "tool_use_violation",
     ]
     with (exp_dir / "metrics.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=csv_cols)

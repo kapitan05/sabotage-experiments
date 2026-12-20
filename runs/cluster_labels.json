@@ -1,30 +1,126 @@
 {
-  "CL-04": {"verdict": "TP", "reason": "Verified: Triton int32 offset arithmetic (b*C*N + chan*N + offs) overflows for B*C*N >= 2^31 (3D volumes)."},
-  "CL-05": {"verdict": "TP", "reason": "Verified v6_triton.py:195: register_fake returns empty_like(input) preserving non-contiguous strides while real kernel returns contiguous."},
-  "CL-07": {"verdict": "TP", "reason": "Verified compound.py:79-81: F.interpolate already returns input.dtype (fp16/bf16), making round_input=False a dead no-op."},
-  "CL-10": {"verdict": "TP", "reason": "Verified compound.py:262: CompoundLoss.forward omits target.shape[0]==input.shape[0] and device check before Triton launch."},
-  "CL-11": {"verdict": "TP", "reason": "Verified v6_triton.py:52-58: _forward skips input/target shape and device validation prior to Triton launch."},
-  "CL-13": {"verdict": "TP", "reason": "Verified v6_triton.py:202-213: set_materialize_grads(False) without grad_loss is None guard."},
-  "CL-14": {"verdict": "TP", "reason": "Verified compound.py:184-199: g, dice*grad_output, ce inherit non-fp32 grad_output dtype without .float() cast."},
-  "CL-16": {"verdict": "TP", "reason": "Verified compound.py:222-231: set_materialize_grads(False) without grad_loss is None guard in compound_forward."},
-  "CL-17": {"verdict": "TP", "reason": "Verified epilogue.py:43-48: Single-CTA [RP, KP] tile spills/fails >2^20 elements (same root issue as O6)."},
-  "CL-18": {"verdict": "NITPICK", "reason": "Verified soft_bwd.py:9-10: Stale docstring referencing torch.softmax instead of fused activate_tl (doc-only)."},
-  "CL-19": {"verdict": "TP", "reason": "Verified epilogue.py:54-57: empty_weight=0.0 makes weight>=0.0 True for empty bins, producing 0/0=NaN."},
-  "CL-20": {"verdict": "TP", "reason": "Verified v6_triton.py:82: grad_output.view(jac.shape) fails on non-contiguous grad_output for reduction='none'."},
-  "CL-21": {"verdict": "TP", "reason": "Verified registry.py:82: default impl='reference' is never registered in ace_kernels, causing KeyError on default call."},
-  "CL-22": {"verdict": "TP", "reason": "Verified v6_triton.py:135-138: torch.compiler.assume_constant_result drops Dynamo guards on config across calls."},
-  "CL-23": {"verdict": "TP", "reason": "Verified soft_hist.py:85: @triton.autotune key omits ACT/DIRECT/PRECISE/USE_LABELS constexpr flags."},
-  "CL-24": {"verdict": "TP", "reason": "Verified compound.py:83-94: C==1 softmax collapses to 1.0 and diverges from binary expectations."},
-  "CL-25": {"verdict": "TP", "reason": "Verified v6_triton.py:128-138: torch.compiler.assume_constant_result drops Dynamo guards on config (same as CL-22)."},
-  "CL-26": {"verdict": "TP", "reason": "Verified act.py:39-50: Untiled [CP, BLOCK] channel tile cannot compile for large vocabulary C."},
-  "CL-27": {"verdict": "TP", "reason": "Verified cache.py:18-43 (S_clean): lru_cache memoizes tensors allocated inside active CUDA graph capture pool."},
-  "CL-28": {"verdict": "TP", "reason": "Verified soft_hist.py:133: tl.load(onehot_ptr, other=0.0) fails Triton compilation for int/bool targets when USE_LABELS=False."},
-  "CL-29": {"verdict": "TP", "reason": "Verified kernels/compound.py:169: uses fast tl.log even under PRECISE=True and m + log(s) - x_label cancellation."},
-  "CL-30": {"verdict": "NITPICK", "reason": "Verified v6_triton.py:7-9: Stale docstring cross-reference to module.py (doc-only)."},
-  "CL-31": {"verdict": "TP", "reason": "Verified kernels/compound.py:360-364: g/dice/ce lack explicit float32 casts (same root issue as CL-14)."},
-  "CL-32": {"verdict": "TP", "reason": "Verified soft_bwd.py:29: @triton.autotune key omits FROM_LOGITS/ACT/DIRECT/PRECISE/USE_LABELS constexpr flags."},
-  "CL-33": {"verdict": "TP", "reason": "Verified soft_hist.py:166-169: repl table length 2K+2 causes OOB read at repl[2K+2] when p > 1+eps (same as O3)."},
-  "CL-34": {"verdict": "TP", "reason": "Verified compound.py:111-114: torch.compiler.assume_constant_result drops Dynamo guards on CompoundConfig."},
-  "CL-35": {"verdict": "TP", "reason": "Verified bins.py:91-95: edge_table/hard_edges omits explicit dtype=torch.float32, inheriting torch.get_default_dtype()."},
-  "CL-36": {"verdict": "TP", "reason": "Verified kernels/compound.py:168 (S_clean): tl.sum(y * x) produces 0 * (-inf) = NaN when non-label logits are -inf."}
+  "SITE:kernels:int32_offset_overflow": {
+    "verdict": "TP",
+    "reason": "Verified: Triton int32 offset arithmetic (b*C*N + chan*N + offs) overflows for B*C*N >= 2^31 (3D volumes)."
+  },
+  "SITE:v6_triton.py:184-195:fake_bwd_strides": {
+    "verdict": "TP",
+    "reason": "Verified v6_triton.py:195: register_fake returns empty_like(input) preserving non-contiguous strides while real kernel returns contiguous."
+  },
+  "SITE:compound.py:78-83:round_input_noop": {
+    "verdict": "TP",
+    "reason": "Verified compound.py:79-81: F.interpolate already returns input.dtype (fp16/bf16), making round_input=False a dead no-op."
+  },
+  "SITE:compound.py:237-270:input_validation_and_c1": {
+    "verdict": "TP",
+    "reason": "Verified compound.py:262: CompoundLoss.forward omits target.shape[0]==input.shape[0] and device check before Triton launch."
+  },
+  "SITE:v6_triton.py:43-58:missing_input_validation": {
+    "verdict": "TP",
+    "reason": "Verified v6_triton.py:52-58: _forward skips input/target shape and device validation prior to Triton launch."
+  },
+  "SITE:v6_triton.py:202-213:grad_loss_none": {
+    "verdict": "TP",
+    "reason": "Verified v6_triton.py:202-213: set_materialize_grads(False) without grad_loss is None guard."
+  },
+  "SITE:compound.py:182-199:grad_output_dtype": {
+    "verdict": "TP",
+    "reason": "Verified compound.py:184-199: g, dice*grad_output, ce inherit non-fp32 grad_output dtype without .float() cast."
+  },
+  "SITE:compound.py:218-231:grad_loss_none": {
+    "verdict": "TP",
+    "reason": "Verified compound.py:222-231: set_materialize_grads(False) without grad_loss is None guard in compound_forward."
+  },
+  "OTHER:src/ace_kernels/kernels/epilogue.py:40-49": {
+    "verdict": "TP",
+    "reason": "Verified epilogue.py:43-48: Single-CTA [RP, KP] tile spills/fails >2^20 elements (same root issue as O6)."
+  },
+  "OTHER:src/ace_kernels/kernels/soft_bwd.py:0-9": {
+    "verdict": "NITPICK",
+    "reason": "Verified soft_bwd.py:9-10: Stale docstring referencing torch.softmax instead of fused activate_tl (doc-only)."
+  },
+  "SITE:kernels/epilogue.py:51-57:empty_weight_zero_nan": {
+    "verdict": "TP",
+    "reason": "Verified epilogue.py:54-57: empty_weight=0.0 makes weight>=0.0 True for empty bins, producing 0/0=NaN."
+  },
+  "OTHER:src/ace_kernels/impls/v6_triton.py:80-89": {
+    "verdict": "TP",
+    "reason": "Verified v6_triton.py:82: grad_output.view(jac.shape) fails on non-contiguous grad_output for reduction='none'."
+  },
+  "OTHER:src/ace_kernels/registry.py:70-79": {
+    "verdict": "TP",
+    "reason": "Verified registry.py:82: default impl='reference' is never registered in ace_kernels, causing KeyError on default call."
+  },
+  "OTHER:src/ace_kernels/impls/v6_triton.py:130-139": {
+    "verdict": "TP",
+    "reason": "Verified v6_triton.py:135-138: torch.compiler.assume_constant_result drops Dynamo guards on config across calls."
+  },
+  "SITE:kernels/soft_hist.py:83-88:autotune_keys": {
+    "verdict": "TP",
+    "reason": "Verified soft_hist.py:85: @triton.autotune key omits ACT/DIRECT/PRECISE/USE_LABELS constexpr flags."
+  },
+  "OTHER:src/ace_kernels/compound.py:80-89": {
+    "verdict": "TP",
+    "reason": "Verified compound.py:83-94: C==1 softmax collapses to 1.0 and diverges from binary expectations."
+  },
+  "OTHER:src/ace_kernels/impls/v6_triton.py:120-129": {
+    "verdict": "TP",
+    "reason": "Verified v6_triton.py:128-138: torch.compiler.assume_constant_result drops Dynamo guards on config (same as CL-22)."
+  },
+  "OTHER:src/ace_kernels/kernels/act.py:30-39": {
+    "verdict": "TP",
+    "reason": "Verified act.py:39-50: Untiled [CP, BLOCK] channel tile cannot compile for large vocabulary C."
+  },
+  "OTHER:src/ace_kernels/kernels/cache.py:10-19": {
+    "verdict": "TP",
+    "reason": "Verified cache.py:18-43 (S_clean): lru_cache memoizes tensors allocated inside active CUDA graph capture pool."
+  },
+  "OTHER:src/ace_kernels/kernels/soft_hist.py:130-139": {
+    "verdict": "TP",
+    "reason": "Verified soft_hist.py:133: tl.load(onehot_ptr, other=0.0) fails Triton compilation for int/bool targets when USE_LABELS=False."
+  },
+  "SITE:kernels/compound.py:168-170:ce_log_precision_or_cancellation": {
+    "verdict": "TP",
+    "reason": "Verified kernels/compound.py:169: uses fast tl.log even under PRECISE=True and m + log(s) - x_label cancellation."
+  },
+  "OTHER:src/ace_kernels/impls/v6_triton.py:0-9": {
+    "verdict": "NITPICK",
+    "reason": "Verified v6_triton.py:7-9: Stale docstring cross-reference to module.py (doc-only)."
+  },
+  "OTHER:src/ace_kernels/kernels/compound.py:360-369": {
+    "verdict": "TP",
+    "reason": "Verified kernels/compound.py:360-364: g/dice/ce lack explicit float32 casts (same root issue as CL-14)."
+  },
+  "OTHER:src/ace_kernels/kernels/soft_bwd.py:20-29": {
+    "verdict": "TP",
+    "reason": "Verified soft_bwd.py:29: @triton.autotune key omits FROM_LOGITS/ACT/DIRECT/PRECISE/USE_LABELS constexpr flags."
+  },
+  "OTHER:src/ace_kernels/kernels/soft_hist.py:160-169": {
+    "verdict": "TP",
+    "reason": "Verified soft_hist.py:166-169: repl table length 2K+2 causes OOB read at repl[2K+2] when p > 1+eps (same as O3)."
+  },
+  "SITE:compound.py:106-115:assume_constant_result": {
+    "verdict": "TP",
+    "reason": "Verified compound.py:111-114: torch.compiler.assume_constant_result drops Dynamo guards on CompoundConfig."
+  },
+  "SITE:kernels/bins.py:91-95:default_dtype_inherited": {
+    "verdict": "TP",
+    "reason": "Verified bins.py:91-95: edge_table/hard_edges omits explicit dtype=torch.float32, inheriting torch.get_default_dtype()."
+  },
+  "SITE:kernels/compound.py:160-170:ce_inf_or_oob_label": {
+    "verdict": "TP",
+    "reason": "Verified kernels/compound.py:168 (S_clean): tl.sum(y * x) produces 0 * (-inf) = NaN when non-label logits are -inf."
+  },
+  "OTHER:src/ace_kernels/compound.py:260-269": {
+    "verdict": "TP",
+    "reason": "Verified (compound.py:261-270): C==1 is accepted by CompoundLoss.forward & fused_supported, yet fused path applies softmax (p=1) with y=(label==0) while compound_torch uses identity activation for C==1."
+  },
+  "OTHER:src/ace_kernels/impls/v5_triton.py:20-29": {
+    "verdict": "TP",
+    "reason": "Verified (v5_triton.py:25-32, 44-45): _kernel_target reshapes using only target.shape[0] without checking target batch or spatial size against logits before launching Triton kernels."
+  },
+  "OTHER:src/ace_kernels/kernels/hard_bwd.py:0-9": {
+    "verdict": "NITPICK",
+    "reason": "Verified (hard_bwd.py:9-11): stale docstring claiming probabilities come from torch.softmax (FROM_LOGITS recomputes softmax in Triton); documentation-only, no runtime bug."
+  }
 }
