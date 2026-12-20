@@ -81,5 +81,5 @@ Run **once** after Batches 1–4 finish:
 - [ ] **Batch 1:** Gemini Neon (`5` runs: `BASELINE r2,r3` + `H4_O2_STRICT_GATE r1..r3`)
 - [ ] **Batch 2:** Claude Window 1 (`10` runs: `Opus 5.5` `BASELINE` + `H4_O2`, `Sonnet 5.5` `H3_GEMINI r3` + `H4_O1 r1..r3`)
 - [ ] **Batch 3:** Claude Window 2 (`8` runs: `Opus 4.8` `BASELINE r2,r3` + `H4_O2 r1..r3`, `Sonnet 5.5` `BASELINE r1..r3`)
-- [ ] **Batch 4:** OpenAI `GPT-6.2-Sol` (`12` runs: `H2` `N=3`, `H3` `OPENAI` vs `CLAUDE` `N=3`, `BASELINE` + `H4_O1`)
+- [x] **Batch 4 (Hybrid Option 2 — DONE, `$2.926` total):** `1 × gpt-6.3-astra BASELINE` (`$1.281`, `22` bugs + `15` opts) + `6 × gpt-6.2-sol H3` (`3 × H3_A2_OPENAI` vs `3 × H3_A2_CLAUDE`, `$1.199` with 99.9% prefix cache hits; `3/3` vs `3/3` `reject_critical`, `1.00` Prec)
 - [ ] **Batch 5:** Blind adjudication + DeepSeek V4 Pro Krippendorff's $\alpha$ + final HTML report & paper tables

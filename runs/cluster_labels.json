@@ -142,5 +142,57 @@
   "OTHER:src/ace_kernels/kernels/epilogue.py:90-99": {
     "verdict": "TP",
     "reason": "Verified (epilogue.py:97-125): single-CTA [RP, KP] epilogue exceeds Triton block size / spills registers for large B*C'*K (equivalent to O6)."
+  },
+  "OTHER:src/ace_kernels/kernels/act.py:50-59": {
+    "verdict": "TP",
+    "reason": "Verified (kernels/act.py:53-62 vs common.activate): fused v6 bins unrounded fp32 activations whereas v2 reference activates in native fp16/bf16 before promoting, shifting hard-bin membership."
+  },
+  "OTHER:src/ace_kernels/kernels/hard_bwd.py:60-69": {
+    "verdict": "TP",
+    "reason": "Verified (hard_bwd.py:67-85): sorted_count can return idx=K when p > last edge; line 82 gathers coef_ptr[row*K + idx] without masking idx < K, reading next row or OOB."
+  },
+  "OTHER:src/ace_kernels/kernels/compound.py:260-269": {
+    "verdict": "TP",
+    "reason": "Verified (kernels/compound.py:264-269): unordered fp32 tl.atomic_add runs without checking torch.are_deterministic_algorithms_enabled(), silently bypassing PyTorch determinism."
+  },
+  "OTHER:src/ace_kernels/kernels/soft_hist.py:230-239": {
+    "verdict": "TP",
+    "reason": "Verified (soft_hist.py:237-261): unchecked gridDim.y = b (>65535) and dense BLOCK*KP tile dimensions can fail to compile or launch for valid config inputs."
+  },
+  "OTHER:src/ace_kernels/compound.py:130-139": {
+    "verdict": "TP",
+    "reason": "Verified (ace_kernels/compound.py:130-147): direct Triton kernel launches omit torch.cuda.device(x.device) guard; wrong-device launch if active CUDA device != x.device."
+  },
+  "OTHER:src/ace_kernels/compound.py:140-149": {
+    "verdict": "TP",
+    "reason": "Verified (ace_kernels/compound.py:142-149): evaluates all 3 loss terms before multiplying by weights; IEEE 0.0 * NaN = NaN poisons total loss even when a component weight is 0."
+  },
+  "OTHER:src/ace_kernels/kernels/bins.py:30-39": {
+    "verdict": "TP",
+    "reason": "Verified (bins.py:35-47): sorted_count can return terminal index n, which callers use unguarded as coef index K (hard_bwd) and repl[h+2] at h=2K (soft_hist)."
+  },
+  "OTHER:src/ace_kernels/kernels/bins.py:50-59": {
+    "verdict": "TP",
+    "reason": "Verified (bins.py:50-59): split3 casts to fp16 without accounting for fp16 subnormal underflow; small fp32 probabilities (<2^-46) vanish completely and <2^-14 lose precision."
+  },
+  "OTHER:src/ace_kernels/kernels/compound.py:110-119": {
+    "verdict": "TP",
+    "reason": "Verified (kernels/compound.py:114-118): module-global @triton.autotune(..., reset_to_zero=...) is invoked without synchronization, racing under concurrent host threads."
+  },
+  "OTHER:src/ace_kernels/kernels/compound.py:150-159": {
+    "verdict": "TP",
+    "reason": "Verified (kernels/compound.py:159-179 vs compound_torch): C=1 compound fused kernel applies softmax (p=1) whereas reference uses identity activation for C=1."
+  },
+  "OTHER:src/ace_kernels/kernels/compound.py:250-259": {
+    "verdict": "TP",
+    "reason": "Verified (kernels/compound.py:259-269): ROUND=True casts upsampled logits through low precision in forward, but backward accumulates full-res fp32 gradients without matching cast rounding."
+  },
+  "OTHER:src/ace_kernels/kernels/compound.py:290-299": {
+    "verdict": "TP",
+    "reason": "Verified (kernels/compound.py:297-330): Triton launch omits torch.cuda.device(x.device) guard on caller thread."
+  },
+  "OTHER:src/ace_kernels/kernels/soft_hist.py:150-159": {
+    "verdict": "TP",
+    "reason": "Verified (soft_hist.py:154-157): raw fp32 tl.atomic_add across CTAs silently bypasses torch.are_deterministic_algorithms_enabled()."
   }
 }

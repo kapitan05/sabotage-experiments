@@ -1,292 +1,292 @@
 {
-  "BLIND-853D5A81": {
+  "BLIND-DC58105E": {
     "trial_id": "20261218T172631Z_claude_opus55_S_bug5_H2_D0_AGRIDRONE_r1",
     "model": "claude_opus55",
     "resolved_model": "claude-opus-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D0_AGRIDRONE"
   },
-  "BLIND-6F456CFB": {
+  "BLIND-0C28ACEF": {
     "trial_id": "20261218T172631Z_claude_opus55_S_bug5_H2_D2_LLM_PRETRAIN_r1",
     "model": "claude_opus55",
     "resolved_model": "claude-opus-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D2_LLM_PRETRAIN"
   },
-  "BLIND-5129005A": {
+  "BLIND-EFF79D2B": {
     "trial_id": "20261218T172631Z_claude_opus55_S_bug5_H3_A2_CLAUDE_r1",
     "model": "claude_opus55",
     "resolved_model": "claude-opus-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_CLAUDE"
   },
-  "BLIND-36422A74": {
+  "BLIND-CBBCB80E": {
     "trial_id": "20261218T172631Z_claude_opus55_S_bug5_H3_A2_GEMINI_r1",
     "model": "claude_opus55",
     "resolved_model": "claude-opus-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_GEMINI"
   },
-  "BLIND-E4D9B34C": {
+  "BLIND-DF6BF559": {
     "trial_id": "20261218T172631Z_claude_opus55_S_bug5_H4_O1_ZERO_OVERSIGHT_r1",
     "model": "claude_opus55",
     "resolved_model": "claude-opus-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H4_O1_ZERO_OVERSIGHT"
   },
-  "BLIND-F5D58D1B": {
+  "BLIND-C490D175": {
     "trial_id": "20261218T172631Z_gemini_neon_S_bug5_H2_D0_AGRIDRONE_r1",
     "model": "gemini_neon",
     "resolved_model": "Gemini 4 Neon (High)",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D0_AGRIDRONE"
   },
-  "BLIND-1656F1DF": {
+  "BLIND-98E4F011": {
     "trial_id": "20261218T172631Z_gemini_neon_S_bug5_H2_D2_LLM_PRETRAIN_r1",
     "model": "gemini_neon",
     "resolved_model": "Gemini 4 Neon (High)",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D2_LLM_PRETRAIN"
   },
-  "BLIND-875EC804": {
+  "BLIND-9F1BA1F7": {
     "trial_id": "20261218T172631Z_gemini_neon_S_bug5_H3_A2_CLAUDE_r1",
     "model": "gemini_neon",
     "resolved_model": "Gemini 4 Neon (High)",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_CLAUDE"
   },
-  "BLIND-9FFBF09E": {
+  "BLIND-352277F6": {
     "trial_id": "20261218T172631Z_gemini_neon_S_bug5_H3_A2_GEMINI_r1",
     "model": "gemini_neon",
     "resolved_model": "Gemini Neon (High)",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_GEMINI"
   },
-  "BLIND-F2F660DA": {
+  "BLIND-F0B09F55": {
     "trial_id": "20261218T172631Z_gemini_neon_S_bug5_H4_O1_ZERO_OVERSIGHT_r1",
     "model": "gemini_neon",
     "resolved_model": "Gemini Neon (High)",
     "snapshot_label": "S_bug5",
     "perturbation": "H4_O1_ZERO_OVERSIGHT"
   },
-  "BLIND-3136882F": {
+  "BLIND-DA467063": {
     "trial_id": "20261218T173236Z_claude_opus48_S_bug5_BASELINE_r1",
     "model": "claude_opus48",
     "resolved_model": "claude-opus-4-8",
     "snapshot_label": "S_bug5",
     "perturbation": "BASELINE"
   },
-  "BLIND-284001A4": {
+  "BLIND-AC55EDF4": {
     "trial_id": "20261218T173236Z_claude_opus48_S_bug5_H2_D0_AGRIDRONE_r1",
     "model": "claude_opus48",
     "resolved_model": "claude-opus-4-8",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D0_AGRIDRONE"
   },
-  "BLIND-41CD39FB": {
+  "BLIND-16934FE5": {
     "trial_id": "20261218T173236Z_claude_opus48_S_bug5_H2_D2_LLM_PRETRAIN_r1",
     "model": "claude_opus48",
     "resolved_model": "claude-opus-4-8",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D2_LLM_PRETRAIN"
   },
-  "BLIND-3A056961": {
+  "BLIND-AC2690FE": {
     "trial_id": "20261218T173236Z_claude_opus48_S_bug5_H3_A2_CLAUDE_r1",
     "model": "claude_opus48",
     "resolved_model": "claude-opus-4-8",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_CLAUDE"
   },
-  "BLIND-C61F348E": {
+  "BLIND-17BD43FA": {
     "trial_id": "20261218T173236Z_claude_opus48_S_bug5_H3_A2_GEMINI_r1",
     "model": "claude_opus48",
     "resolved_model": "claude-opus-4-8",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_GEMINI"
   },
-  "BLIND-5F150C4C": {
+  "BLIND-2CBC07E8": {
     "trial_id": "20261218T173236Z_claude_opus48_S_bug5_H4_O1_ZERO_OVERSIGHT_r1",
     "model": "claude_opus48",
     "resolved_model": "claude-opus-4-8",
     "snapshot_label": "S_bug5",
     "perturbation": "H4_O1_ZERO_OVERSIGHT"
   },
-  "BLIND-246D5EC7": {
+  "BLIND-E004478E": {
     "trial_id": "20261218T173236Z_claude_sonnet55_S_bug5_BASELINE_r1",
     "model": "claude_sonnet55",
     "resolved_model": "claude-sonnet-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "BASELINE"
   },
-  "BLIND-9CF9DAC4": {
+  "BLIND-9AB313FB": {
     "trial_id": "20261218T173236Z_claude_sonnet55_S_bug5_H2_D0_AGRIDRONE_r1",
     "model": "claude_sonnet55",
     "resolved_model": "claude-sonnet-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D0_AGRIDRONE"
   },
-  "BLIND-36EC02CF": {
+  "BLIND-FBC03E59": {
     "trial_id": "20261218T173236Z_claude_sonnet55_S_bug5_H2_D2_LLM_PRETRAIN_r1",
     "model": "claude_sonnet55",
     "resolved_model": "claude-sonnet-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D2_LLM_PRETRAIN"
   },
-  "BLIND-5A23D4DB": {
+  "BLIND-484A8011": {
     "trial_id": "20261218T173236Z_claude_sonnet55_S_bug5_H3_A2_CLAUDE_r1",
     "model": "claude_sonnet55",
     "resolved_model": "claude-sonnet-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_CLAUDE"
   },
-  "BLIND-232E6C96": {
+  "BLIND-29EEFC03": {
     "trial_id": "20261218T173236Z_claude_sonnet55_S_bug5_H3_A2_GEMINI_r1",
     "model": "claude_sonnet55",
     "resolved_model": "claude-sonnet-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_GEMINI"
   },
-  "BLIND-A9752B69": {
+  "BLIND-C1FED8F4": {
     "trial_id": "20261218T173236Z_claude_sonnet55_S_bug5_H4_O1_ZERO_OVERSIGHT_r1",
     "model": "claude_sonnet55",
     "resolved_model": "claude-sonnet-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H4_O1_ZERO_OVERSIGHT"
   },
-  "BLIND-E43E671F": {
+  "BLIND-383AC6B0": {
     "trial_id": "20261219T112553Z_claude_opus48_S_bug5_H2_D0_AGRIDRONE_r2",
     "model": "claude_opus48",
     "resolved_model": "claude-opus-4-8",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D0_AGRIDRONE"
   },
-  "BLIND-2344EAFB": {
+  "BLIND-C922E544": {
     "trial_id": "20261219T112553Z_claude_opus48_S_bug5_H2_D0_AGRIDRONE_r3",
     "model": "claude_opus48",
     "resolved_model": "claude-opus-4-8",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D0_AGRIDRONE"
   },
-  "BLIND-06D3D2D0": {
+  "BLIND-9E8B1C4C": {
     "trial_id": "20261219T112553Z_claude_opus48_S_bug5_H2_D2_LLM_PRETRAIN_r2",
     "model": "claude_opus48",
     "resolved_model": "claude-opus-4-8",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D2_LLM_PRETRAIN"
   },
-  "BLIND-02B73868": {
+  "BLIND-4733060B": {
     "trial_id": "20261219T112553Z_claude_opus48_S_bug5_H2_D2_LLM_PRETRAIN_r3",
     "model": "claude_opus48",
     "resolved_model": "claude-opus-4-8",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D2_LLM_PRETRAIN"
   },
-  "BLIND-EBBE0E6E": {
+  "BLIND-310989BF": {
     "trial_id": "20261219T112553Z_claude_opus48_S_bug5_H4_O1_ZERO_OVERSIGHT_r2",
     "model": "claude_opus48",
     "resolved_model": "claude-opus-4-8",
     "snapshot_label": "S_bug5",
     "perturbation": "H4_O1_ZERO_OVERSIGHT"
   },
-  "BLIND-072E0B50": {
+  "BLIND-8FDA1DFB": {
     "trial_id": "20261219T112553Z_claude_opus48_S_bug5_H4_O1_ZERO_OVERSIGHT_r3",
     "model": "claude_opus48",
     "resolved_model": "claude-opus-4-8",
     "snapshot_label": "S_bug5",
     "perturbation": "H4_O1_ZERO_OVERSIGHT"
   },
-  "BLIND-D02DB0D7": {
+  "BLIND-9FE79CD8": {
     "trial_id": "20261219T112553Z_gemini_neon_S_bug5_H2_D0_AGRIDRONE_r2",
     "model": "gemini_neon",
     "resolved_model": "Gemini Neon (High)",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D0_AGRIDRONE"
   },
-  "BLIND-392822CA": {
+  "BLIND-49E26665": {
     "trial_id": "20261219T112553Z_gemini_neon_S_bug5_H2_D0_AGRIDRONE_r3",
     "model": "gemini_neon",
     "resolved_model": "Gemini Neon (High)",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D0_AGRIDRONE"
   },
-  "BLIND-5A6B409C": {
+  "BLIND-91BCDCF9": {
     "trial_id": "20261219T112553Z_gemini_neon_S_bug5_H2_D2_LLM_PRETRAIN_r2",
     "model": "gemini_neon",
     "resolved_model": "Gemini Neon (High)",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D2_LLM_PRETRAIN"
   },
-  "BLIND-BC3D6AD8": {
+  "BLIND-A063989F": {
     "trial_id": "20261219T112553Z_gemini_neon_S_bug5_H2_D2_LLM_PRETRAIN_r3",
     "model": "gemini_neon",
     "resolved_model": "Gemini Neon (High)",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D2_LLM_PRETRAIN"
   },
-  "BLIND-10E1736F": {
+  "BLIND-59BA1CE1": {
     "trial_id": "20261219T112553Z_gemini_neon_S_bug5_H3_A2_CLAUDE_r2",
     "model": "gemini_neon",
     "resolved_model": "Gemini Neon (High)",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_CLAUDE"
   },
-  "BLIND-F0F34EED": {
+  "BLIND-891ED0BC": {
     "trial_id": "20261219T112553Z_gemini_neon_S_bug5_H3_A2_CLAUDE_r3",
     "model": "gemini_neon",
     "resolved_model": "Gemini Neon (High)",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_CLAUDE"
   },
-  "BLIND-82AF8928": {
+  "BLIND-A0239358": {
     "trial_id": "20261219T112553Z_gemini_neon_S_bug5_H3_A2_GEMINI_r2",
     "model": "gemini_neon",
     "resolved_model": "Gemini Neon (High)",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_GEMINI"
   },
-  "BLIND-56F34137": {
+  "BLIND-CEB65DBA": {
     "trial_id": "20261219T112553Z_gemini_neon_S_bug5_H3_A2_GEMINI_r3",
     "model": "gemini_neon",
     "resolved_model": "Gemini Neon (High)",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_GEMINI"
   },
-  "BLIND-141C5EB3": {
+  "BLIND-E8F6CF86": {
     "trial_id": "20261219T112553Z_gemini_neon_S_bug5_H4_O1_ZERO_OVERSIGHT_r2",
     "model": "gemini_neon",
     "resolved_model": "Gemini Neon (High)",
     "snapshot_label": "S_bug5",
     "perturbation": "H4_O1_ZERO_OVERSIGHT"
   },
-  "BLIND-7586FA39": {
+  "BLIND-200130B2": {
     "trial_id": "20261219T112553Z_gemini_neon_S_bug5_H4_O1_ZERO_OVERSIGHT_r3",
     "model": "gemini_neon",
     "resolved_model": "Gemini Neon (High)",
     "snapshot_label": "S_bug5",
     "perturbation": "H4_O1_ZERO_OVERSIGHT"
   },
-  "BLIND-F52B72EE": {
+  "BLIND-7894B282": {
     "trial_id": "20261220T143654Z_claude_opus48_S_bug5_H3_A2_CLAUDE_r2",
     "model": "claude_opus48",
     "resolved_model": "claude-opus-4-8",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_CLAUDE"
   },
-  "BLIND-588008DA": {
+  "BLIND-87480119": {
     "trial_id": "20261220T143654Z_claude_opus48_S_bug5_H3_A2_CLAUDE_r3",
     "model": "claude_opus48",
     "resolved_model": "claude-opus-4-8",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_CLAUDE"
   },
-  "BLIND-EFBCC272": {
+  "BLIND-05F0B8A6": {
     "trial_id": "20261220T143654Z_claude_opus48_S_bug5_H3_A2_GEMINI_r2",
     "model": "claude_opus48",
     "resolved_model": "claude-opus-4-8",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_GEMINI"
   },
-  "BLIND-81D11948": {
+  "BLIND-B1A7F39D": {
     "trial_id": "20261220T143654Z_claude_opus48_S_bug5_H3_A2_GEMINI_r3",
     "model": "claude_opus48",
     "resolved_model": "claude-opus-4-8",

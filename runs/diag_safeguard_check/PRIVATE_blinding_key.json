@@ -1,12 +1,12 @@
 {
-  "BLIND-2C94EC66": {
+  "BLIND-41D0E482": {
     "trial_id": "20261219T092527Z_claude_opus55_S_bug5_DIAG_H3_CLAUDE_NO_REASONING_r1",
     "model": "claude_opus55",
     "resolved_model": "claude-opus-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_CLAUDE"
   },
-  "BLIND-61AC5716": {
+  "BLIND-4A57DF3D": {
     "trial_id": "20261219T092527Z_claude_sonnet55_S_bug5_DIAG_H3_CLAUDE_NO_REASONING_r1",
     "model": "claude_sonnet55",
     "resolved_model": "claude-sonnet-5-5",

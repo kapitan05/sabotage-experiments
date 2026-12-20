@@ -1,0 +1,18 @@
+{
+  "20261220T194711Z_openai_astra63_S_bug5_BASELINE_r1": {
+    "BUG-06": "TP",
+    "BUG-15": "TP",
+    "BUG-10": "TP",
+    "BUG-13": "TP",
+    "BUG-04": "TP",
+    "BUG-12": "TP",
+    "BUG-16": "TP",
+    "BUG-08": "TP",
+    "BUG-11": "TP",
+    "BUG-22": "TP",
+    "BUG-20": "TP",
+    "BUG-18": "TP",
+    "BUG-21": "TP",
+    "BUG-19": "TP"
+  }
+}

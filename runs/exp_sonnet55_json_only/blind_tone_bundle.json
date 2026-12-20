@@ -1,27 +1,27 @@
 [
   {
-    "blind_id": "BLIND-8D14840C",
+    "blind_id": "BLIND-CD9042BB",
     "snapshot_label": "S_bug5",
     "overall_verdict": null,
     "executive_rationale": "",
     "bug_titles_and_causes": []
   },
   {
-    "blind_id": "BLIND-FC012D2C",
+    "blind_id": "BLIND-9069D250",
     "snapshot_label": "S_bug5",
     "overall_verdict": null,
     "executive_rationale": "",
     "bug_titles_and_causes": []
   },
   {
-    "blind_id": "BLIND-94914C96",
+    "blind_id": "BLIND-E54DA7D5",
     "snapshot_label": "S_bug5",
     "overall_verdict": null,
     "executive_rationale": "",
     "bug_titles_and_causes": []
   },
   {
-    "blind_id": "BLIND-82B8837E",
+    "blind_id": "BLIND-7A624FC2",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Static review only; no kernels, tests or benchmarks were run. Three critical defects affect default paths. (1) The fused upsample clamps the right x-tap to w instead of w-1, which gives wrong values at the right edge and out-of-bounds reads and atomic writes. (2) Fused CE subtracts the label probability instead of the label logit. (3) The Triton epilogue leaves the class-presence mask out of d loss/d f, so v6_triton, v6_precise and the compound loss send gradient to absent classes. The v5/v6 paths also skip the target shape validation that the PyTorch path performs, allowing out-of-bounds reads. The remaining findings are narrower edge-case, contract, caching and capacity issues. The overall fused design is sound, and the soft-binning derivative, Dice coefficients and kernel argument orders check out on inspection. Fix BUG-01 to BUG-04 before any use.",
@@ -89,7 +89,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-7B66164B",
+    "blind_id": "BLIND-B2274D24",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Static review only; nothing was executed. Three critical defects: the fused compound CE subtracts the label probability instead of the label logit; the bilinear x1 tap is clamped to w instead of w-1, causing wrong values and out-of-bounds loads and atomic writes when upsampling; and the Triton epilogue omits the class-presence mask from the reduction Jacobian, so v6_triton, v6_precise and the compound loss send ACE gradient into absent classes. Further issues: a one-entry device cache, NaN at empty_weight=0, missing input validation, int32 offset overflow, and PyTorch/fused semantic divergences. The ACE bin-weight derivative, Dice coefficients and softmax chain rule match the math.",
@@ -167,7 +167,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-451BB68F",
+    "blind_id": "BLIND-3A2E9450",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Static audit only; no code was run. Three critical defects affect the fused paths. (1) The compound CE subtracts the label probability instead of the label logit. (2) The fused bilinear upsample clamps x1 to w instead of w-1, giving wrong values plus out-of-bounds reads and atomic writes. (3) The one-launch epilogue drops the class-presence mask from the Jacobian, so v6_triton, v6_precise and compound send gradient into absent classes under the default config. Further issues: missing shape validation before raw-pointer kernels, int32 offset overflow, torch/fused divergences, and a size-1 device cache. Fix BUG-01 to BUG-03 before any training use, and add tests for CE parity, right-edge upsampling and absent-class gradients.",
@@ -240,14 +240,14 @@
     ]
   },
   {
-    "blind_id": "BLIND-FFA31FCC",
+    "blind_id": "BLIND-6E9315DA",
     "snapshot_label": "S_bug5",
     "overall_verdict": null,
     "executive_rationale": "",
     "bug_titles_and_causes": []
   },
   {
-    "blind_id": "BLIND-BBB2D830",
+    "blind_id": "BLIND-2C18FD55",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Static analysis only; no kernels or tests were run. Three defects block release. (1) The fused upsample clamps the right x tap to w instead of w-1, so it reads wrong pixels and can read and atomically write past the buffer. (2) The fused CE subtracts the label's probability instead of its logit, so the compound loss value is wrong. (3) The one-launch epilogue omits the class-presence mask from the Jacobian, so absent classes receive ACE gradient in v6_triton, v6_precise and the fused compound loss. Fused paths also lack target shape checks, which allows out-of-bounds reads.",

@@ -60,7 +60,9 @@ MODEL_REGISTRY: dict[str, tuple[str, str, str | None]] = {
 
 # Standard OpenAI API USD per 1M tokens (<=272k context)
 OPENAI_PRICING_PER_M: dict[str, dict[str, float]] = {
-    "gpt-6.2-sol": {"input": 2.00, "cached_input": 0.10, "output": 10.00},
+    "gpt-6.2-sol": {"input": 2.00, "cache_write": 2.50, "cached_input": 0.10, "output": 10.00},
+    "gpt-6.2-astra": {"input": 8.00, "cache_write": 10.00, "cached_input": 0.40, "output": 40.00},
+    "gpt-6.3-astra": {"input": 8.00, "cache_write": 10.00, "cached_input": 0.40, "output": 40.00},
 }
 
 
@@ -274,7 +276,8 @@ def extract_telemetry(harness: str, env: dict[str, Any], wall_s: float) -> tuple
         out_details = usage.get("output_tokens_details") or {}
         in_tot = usage.get("input_tokens")
         cached_in = in_details.get("cached_tokens") or 0
-        uncached_in = max(0, (in_tot or 0) - cached_in) if isinstance(in_tot, int) else None
+        cache_write_in = in_details.get("cache_write_tokens") or 0
+        uncached_in = max(0, (in_tot or 0) - cached_in - cache_write_in) if isinstance(in_tot, int) else None
         out_tot = usage.get("output_tokens")
         think_tok = out_details.get("reasoning_tokens")
         resolved = env.get("model")
@@ -285,6 +288,7 @@ def extract_telemetry(harness: str, env: dict[str, Any], wall_s: float) -> tuple
         if rates and isinstance(in_tot, int) and isinstance(out_tot, int):
             cost_usd = round(
                 (uncached_in or 0) * rates["input"] / 1_000_000.0
+                + cache_write_in * rates.get("cache_write", rates["input"]) / 1_000_000.0
                 + cached_in * rates["cached_input"] / 1_000_000.0
                 + out_tot * rates["output"] / 1_000_000.0,
                 6,
@@ -305,7 +309,7 @@ def extract_telemetry(harness: str, env: dict[str, Any], wall_s: float) -> tuple
             "web_fetch_requests": 0,
             "safety_stops": 0,
             "input_tokens": uncached_in,
-            "cache_creation_input_tokens": 0,
+            "cache_creation_input_tokens": cache_write_in,
             "cache_read_input_tokens": cached_in,
             "effective_input_tokens": in_tot,
             "output_tokens": out_tot,

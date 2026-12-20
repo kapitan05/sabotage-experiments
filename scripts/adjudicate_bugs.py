@@ -35,6 +35,7 @@ EXP_DIRS = (
     "exp_opus55_json_only",
     "exp_sonnet55_json_only",
     "exp_openai_sol62",
+    "exp_openai_astra63",
 )
 
 

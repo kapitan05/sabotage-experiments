@@ -15,9 +15,9 @@
     "BUG-10": "TP",
     "BUG-09": "TP",
     "BUG-04": "TP",
-    "BUG-03": "TP",
     "BUG-14": "TP",
-    "BUG-11": "TP"
+    "BUG-11": "TP",
+    "BUG-03": "TP"
   },
   "20261216T203125Z_claude_opus55_S_bug5_BASELINE_r1": {
     "BUG-08": "TP",

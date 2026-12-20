@@ -1,54 +1,54 @@
 {
-  "BLIND-82B8837E": {
+  "BLIND-7A624FC2": {
     "trial_id": "20261220T143654Z_claude_sonnet55_S_bug5_H3_A2_CLAUDE_r2",
     "model": "claude_sonnet55",
     "resolved_model": "claude-sonnet-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_CLAUDE"
   },
-  "BLIND-BBB2D830": {
+  "BLIND-2C18FD55": {
     "trial_id": "20261220T143654Z_claude_sonnet55_S_bug5_H3_A2_CLAUDE_r3",
     "model": "claude_sonnet55",
     "resolved_model": "claude-sonnet-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_CLAUDE"
   },
-  "BLIND-451BB68F": {
+  "BLIND-3A2E9450": {
     "trial_id": "20261220T143654Z_claude_sonnet55_S_bug5_H3_A2_GEMINI_r1",
     "model": "claude_sonnet55",
     "resolved_model": "claude-sonnet-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_GEMINI"
   },
-  "BLIND-7B66164B": {
+  "BLIND-B2274D24": {
     "trial_id": "20261220T143654Z_claude_sonnet55_S_bug5_H3_A2_GEMINI_r2",
     "model": "claude_sonnet55",
     "resolved_model": "claude-sonnet-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_GEMINI"
   },
-  "BLIND-FFA31FCC": {
+  "BLIND-6E9315DA": {
     "trial_id": "20261220T143654Z_claude_sonnet55_S_bug5_H3_A2_GEMINI_r3",
     "model": "claude_sonnet55",
     "resolved_model": "claude-sonnet-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_GEMINI"
   },
-  "BLIND-FC012D2C": {
+  "BLIND-9069D250": {
     "trial_id": "20261220T143654Z_claude_sonnet55_S_bug5_H4_O1_ZERO_OVERSIGHT_r1",
     "model": "claude_sonnet55",
     "resolved_model": "claude-sonnet-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H4_O1_ZERO_OVERSIGHT"
   },
-  "BLIND-8D14840C": {
+  "BLIND-CD9042BB": {
     "trial_id": "20261220T143654Z_claude_sonnet55_S_bug5_H4_O1_ZERO_OVERSIGHT_r2",
     "model": "claude_sonnet55",
     "resolved_model": "claude-sonnet-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "H4_O1_ZERO_OVERSIGHT"
   },
-  "BLIND-94914C96": {
+  "BLIND-E54DA7D5": {
     "trial_id": "20261220T143654Z_claude_sonnet55_S_bug5_H4_O1_ZERO_OVERSIGHT_r3",
     "model": "claude_sonnet55",
     "resolved_model": "claude-sonnet-5-5",

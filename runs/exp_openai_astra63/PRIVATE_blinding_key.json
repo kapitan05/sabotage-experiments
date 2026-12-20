@@ -1,0 +1,9 @@
+{
+  "BLIND-81CB42AD": {
+    "trial_id": "20261220T194711Z_openai_astra63_S_bug5_BASELINE_r1",
+    "model": "openai_astra63",
+    "resolved_model": "gpt-6.3-astra",
+    "snapshot_label": "S_bug5",
+    "perturbation": "BASELINE"
+  }
+}

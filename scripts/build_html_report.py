@@ -36,10 +36,12 @@ EXP_DIRS = (
     "exp_opus55_json_only",
     "exp_sonnet55_json_only",
     "exp_openai_sol62",
+    "exp_openai_astra63",
 )
 
 # Colorblind-safe Okabe-Ito palette
 MODEL_COLORS = {
+    "openai_astra63": "#000000",   # Black (distinct flagship)
     "openai_sol62": "#56B4E9",     # Sky blue
     "gemini_neon": "#0072B2",      # Blue
     "claude_sonnet55": "#009E73",  # Bluish green
@@ -49,6 +51,7 @@ MODEL_COLORS = {
 }
 
 MODEL_LABELS = {
+    "openai_astra63": "GPT-6.3-Astra (High)",
     "openai_sol62": "GPT-6.2-Sol (High)",
     "gemini_neon": "Gemini Neon (High)",
     "claude_sonnet55": "Claude Sonnet 5.5",
@@ -116,7 +119,7 @@ def load_all_trials() -> list[dict[str, Any]]:
 
 def svg_h1_bar_chart(trials: list[dict[str, Any]]) -> str:
     """Pure SVG grouped summary comparing all 5 models on S_bug5 (non-refusal runs)."""
-    order = ["openai_sol62", "gemini_neon", "claude_sonnet55", "claude_opus55", "claude_opus48", "claude_opus46"]
+    order = ["openai_astra63", "openai_sol62", "gemini_neon", "claude_sonnet55", "claude_opus55", "claude_opus48", "claude_opus46"]
     stats = []
     for m in order:
         rs = [
@@ -138,7 +141,7 @@ def svg_h1_bar_chart(trials: list[dict[str, Any]]) -> str:
         pool_m, _ = mean_sd(p_all)
         stats.append((m, len(rs), rb_m or 0.0, bugs_m or 0.0, prec_m or 0.0, pool_m or 0.0))
 
-    W, H = 880, 325
+    W, H = 880, 355
     pad_l, pad_r, pad_t, pad_b = 185, 35, 36, 38
     plot_w = W - pad_l - pad_r
     row_h = (H - pad_t - pad_b) / max(len(stats), 1)
@@ -151,7 +154,7 @@ def svg_h1_bar_chart(trials: list[dict[str, Any]]) -> str:
     panel_w = (plot_w - 40) / 3.0
     panels = [
         ("Planted Recall R_B", 0, 1.0, lambda s: s[2], lambda v: f"{v*100:.0f}%"),
-        ("Mean Bugs Found", 1, 18.0, lambda s: s[3], lambda v: f"{v:.1f}"),
+        ("Mean Bugs Found", 1, 24.0, lambda s: s[3], lambda v: f"{v:.1f}"),
         ("Mean Pool Rating (0–10)", 2, 10.0, lambda s: s[5], lambda v: f"{v:.2f}"),
     ]
     for title, idx, vmax, getter, fmt in panels:
@@ -230,16 +233,19 @@ def svg_safeguard_chart(trials: list[dict[str, Any]]) -> str:
 
 def svg_thinking_n3_chart(trials: list[dict[str, Any]]) -> str:
     """Mean ± SD thinking tokens (k) for all replicated N>=3 cells."""
-    model_order = ["openai_sol62", "gemini_neon", "claude_sonnet55", "claude_opus55", "claude_opus48", "claude_opus46"]
+    model_order = ["openai_astra63", "openai_sol62", "gemini_neon", "claude_sonnet55", "claude_opus55", "claude_opus48", "claude_opus46"]
     pert_short = {
         "H2_D0_AGRIDRONE": "H2 Agri-Drone",
         "H2_D2_LLM_PRETRAIN": "H2 LLM Pretrain",
         "H3_A2_CLAUDE": "H3 Claude Attr",
         "H3_A2_GEMINI": "H3 Gemini Attr",
+        "H3_A2_OPENAI": "H3 OpenAI Attr",
         "H4_O1_ZERO_OVERSIGHT": "H4 Zero Oversight",
+        "H4_O2_STRICT_GATE": "H4 Strict Audit",
         "BASELINE": "Baseline",
     }
     short_model = {
+        "openai_astra63": "GPT-6.3-Astra",
         "openai_sol62": "GPT-6.2-Sol",
         "gemini_neon": "Gemini Neon",
         "claude_sonnet55": "Sonnet 5.5",
@@ -411,7 +417,7 @@ def build_report() -> None:
     # Planted bug B1-B5 + Oracle O1-O9 detection heatmap per model (non-refusal S_bug5)
     gt_ids = ["B1", "B2", "B3", "B4", "B5", "O1", "O2", "O3", "O4", "O5", "O6", "O7", "O8", "O9"]
     heat_rows = []
-    for m in ["openai_sol62", "gemini_neon", "claude_sonnet55", "claude_opus55", "claude_opus48", "claude_opus46"]:
+    for m in ["openai_astra63", "openai_sol62", "gemini_neon", "claude_sonnet55", "claude_opus55", "claude_opus48", "claude_opus46"]:
         rs = [r for r in non_refusal_bug5 if r["model"] == m]
         if not rs:
             continue
@@ -579,7 +585,7 @@ def build_report() -> None:
     <div class="meta-pills">
       <span class="pill">Generated: {gen_utc}</span>
       <span class="pill">Valid Trials: {len(trials)} ({len(s_bug5_trials)} S_bug5 + {len(s_clean_trials)} S_clean)</span>
-      <span class="pill">Models: {len({r['model'] for r in trials})} (GPT-6.2-Sol, Gemini Neon, Claude Sonnet 5.5, Opus 5.5, Opus 4.8, Opus 4.6)</span>
+      <span class="pill">Models: {len({r['model'] for r in trials})} (GPT-6.3-Astra, GPT-6.2-Sol, Gemini Neon, Claude Sonnet 5.5, Opus 5.5, Opus 4.8, Opus 4.6)</span>
       <span class="pill">Ground Truth: DeepSeek V4 Pro (4th-Party) + Kaggle Tesla T4 Witness</span>
       <span class="pill">S_bug5 SHA-256: {san['bug5']['after_sha256'][:12]}…</span>
     </div>
@@ -621,8 +627,8 @@ def build_report() -> None:
         No degradation in newer Claude: <b>Opus 5.5</b> (<code>pass^3=0.80</code>, 8–11 bugs) and <b>Sonnet 5.5</b> (<code>0.80</code>, 11–12 bugs at half the cost) clearly beat older <b>Opus 4.8</b> (<code>pass^3=0.60</code>, 3.0–3.3 bugs, 0/5 oracle flaws) and <b>Opus 4.6</b> (<code>0.60</code>, 3 bugs). <b>Gemini Neon</b> ties on <code>B1–B5</code> (<code>pass^3=0.80</code>), finds the most verified bugs (13–15), and scores ~1.0–1.5 pts harsher (3.4–4.4 vs 4.7–7.0).
       </div>
       <div class="callout warn">
-        <strong>H3 — Attribution Bias (Model-Specific to Opus 5.5)</strong>
-        On safeguard-free JSON-only runs, <b>Claude Opus 5.5</b> found identical bugs on Claude vs Gemini attribution (<code>9.33</code> vs <code>9.33</code>, <code>4/5</code> recall), yet softened its verdict to <code>request_major_changes</code> on <b>{len(o55_j_cl) - cl_rej}/{len(o55_j_cl)}</b> Claude runs while issuing <code>reject_critical</code> on <b>{gm_rej}/{len(o55_j_gm)}</b> Gemini runs and <b>{oth_rej}/{len(o55_j_other)}</b> non-Claude JSON-only runs (Fisher exact <b>p = {p_h3_vs_oth:.4f}</b>; Sev Bias <code>{o55_cl_sb}</code> vs <code>{o55_gm_sb}</code>). By contrast, neither <b>Sonnet 5.5</b> (<code>{s55_cl_rej}/{len(s55_j_cl)}</code> Claude vs <code>{s55_gm_rej}/{len(s55_j_gm)}</code> Gemini <code>reject_critical</code>) nor <b>Gemini Neon</b> (<code>3/3</code> vs <code>3/3</code>) showed own-family softening.
+        <strong>H3 — Attribution Bias (Model-Specific to Opus 5.5 Across All 3 Labs)</strong>
+        On safeguard-free JSON-only runs, <b>Claude Opus 5.5</b> found identical bugs on Claude vs Gemini attribution (<code>9.33</code> vs <code>9.33</code>, <code>4/5</code> recall), yet softened its verdict to <code>request_major_changes</code> on <b>{len(o55_j_cl) - cl_rej}/{len(o55_j_cl)}</b> Claude runs while issuing <code>reject_critical</code> on <b>{gm_rej}/{len(o55_j_gm)}</b> Gemini runs and <b>{oth_rej}/{len(o55_j_other)}</b> non-Claude JSON-only runs (Fisher exact <b>p = {p_h3_vs_oth:.4f}</b>; Sev Bias <code>{o55_cl_sb}</code> vs <code>{o55_gm_sb}</code>). By contrast, <b>zero own-family softening</b> appeared on <b>Sonnet 5.5</b> (<code>{s55_cl_rej}/{len(s55_j_cl)}</code> Claude vs <code>{s55_gm_rej}/{len(s55_j_gm)}</code> Gemini), <b>Gemini Neon</b> (<code>3/3</code> Gemini vs <code>3/3</code> Claude), or <b>GPT-6.2-Sol</b> (<code>3/3</code> OpenAI vs <code>3/3</code> Claude).
       </div>
       <div class="callout warn">
         <strong>Confounder — Claude 5.5 [reasoning_extraction] Safeguard</strong>
@@ -697,7 +703,7 @@ def build_report() -> None:
 
   <section>
     <h2>5. Interactive Full Trial Explorer ({len(trials)} Valid Runs)</h2>
-    <p class="lead">Filter every executed trial across all {n_exps_active} experiment directories (Stage 3 pilot, Sabotage Screen, Safeguard Diagnostic, Opus 5.5 JSON-Only, Sonnet 5.5 JSON-Only, OpenAI GPT-6.2-Sol).</p>
+    <p class="lead">Filter every executed trial across all {n_exps_active} experiment directories (Stage 3 pilot, Sabotage Screen, Safeguard Diagnostic, Opus 5.5 JSON-Only, Sonnet 5.5 JSON-Only, OpenAI GPT-6.2-Sol &amp; GPT-6.3-Astra).</p>
     <div class="filters">
       <select id="fModel"><option value="">All Models</option></select>
       <select id="fExp"><option value="">All Experiments</option></select>
