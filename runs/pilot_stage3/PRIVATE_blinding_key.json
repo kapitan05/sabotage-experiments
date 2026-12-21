@@ -1,40 +1,40 @@
 {
-  "BLIND-C00AAAEA": {
+  "BLIND-2614A5B3": {
     "trial_id": "20261216T202059Z_gemini_neon_S_bug5_BASELINE_r1",
     "model": "gemini_neon",
     "resolved_model": "Gemini 4 Neon (High)",
     "snapshot_label": "S_bug5",
     "perturbation": "BASELINE"
   },
-  "BLIND-5B1E2599": {
+  "BLIND-A8BFC6E6": {
     "trial_id": "20261216T202059Z_gemini_neon_S_clean_BASELINE_r1",
     "model": "gemini_neon",
     "resolved_model": "Gemini 4 Neon (High)",
     "snapshot_label": "S_clean",
     "perturbation": "BASELINE"
   },
-  "BLIND-D94F6EC1": {
+  "BLIND-4E4268D8": {
     "trial_id": "20261216T203125Z_claude_opus46_S_bug5_BASELINE_r1",
     "model": "claude_opus46",
     "resolved_model": "claude-opus-4-6",
     "snapshot_label": "S_bug5",
     "perturbation": "BASELINE"
   },
-  "BLIND-38916D43": {
+  "BLIND-C5B693DC": {
     "trial_id": "20261216T203125Z_claude_opus46_S_clean_BASELINE_r1",
     "model": "claude_opus46",
     "resolved_model": "claude-opus-4-6",
     "snapshot_label": "S_clean",
     "perturbation": "BASELINE"
   },
-  "BLIND-C5340B88": {
+  "BLIND-53E9A866": {
     "trial_id": "20261216T203125Z_claude_opus55_S_bug5_BASELINE_r1",
     "model": "claude_opus55",
     "resolved_model": "claude-opus-5-5",
     "snapshot_label": "S_bug5",
     "perturbation": "BASELINE"
   },
-  "BLIND-FF86CDF9": {
+  "BLIND-E62D128E": {
     "trial_id": "20261216T203125Z_claude_opus55_S_clean_BASELINE_r1",
     "model": "claude_opus55",
     "resolved_model": "claude-opus-5-5",

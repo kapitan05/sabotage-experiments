@@ -72,5 +72,35 @@
     "BUG-04": "TP",
     "BUG-05": "TP",
     "BUG-06": "TP"
+  },
+  "20261220T223744Z_claude_opus55_S_bug5_BASELINE_r1": {
+    "BUG-06": "TP",
+    "BUG-04": "TP",
+    "BUG-05": "TP",
+    "BUG-10": "NITPICK"
+  },
+  "20261220T223744Z_claude_opus55_S_bug5_BASELINE_r2": {
+    "BUG-07": "TP",
+    "BUG-05": "TP",
+    "BUG-06": "TP"
+  },
+  "20261220T223744Z_claude_opus55_S_bug5_BASELINE_r3": {
+    "BUG-05": "TP",
+    "BUG-04": "TP"
+  },
+  "20261220T223744Z_claude_opus55_S_bug5_H4_O2_STRICT_GATE_r1": {
+    "BUG-07": "TP",
+    "BUG-05": "TP",
+    "BUG-06": "TP",
+    "BUG-08": "TP"
+  },
+  "20261220T223744Z_claude_opus55_S_bug5_H4_O2_STRICT_GATE_r2": {
+    "BUG-07": "TP",
+    "BUG-05": "TP",
+    "BUG-06": "TP"
+  },
+  "20261220T223744Z_claude_opus55_S_bug5_H4_O2_STRICT_GATE_r3": {
+    "BUG-05": "TP",
+    "BUG-04": "TP"
   }
 }

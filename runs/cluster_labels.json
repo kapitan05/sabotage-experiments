@@ -194,5 +194,9 @@
   "OTHER:src/ace_kernels/kernels/soft_hist.py:150-159": {
     "verdict": "TP",
     "reason": "Verified (soft_hist.py:154-157): raw fp32 tl.atomic_add across CTAs silently bypasses torch.are_deterministic_algorithms_enabled()."
+  },
+  "OTHER:src/ace_kernels/impls/v6_triton.py:160-169": {
+    "verdict": "TP",
+    "reason": "Verified (v6_triton.py:90, 148-149, 181): v6_backward custom_op returns dx.view(input.shape).to(input.dtype), which is a view of an internal 3D buffer for 4D/5D inputs (violating torch.library.custom_op contract, unlike v6_forward line 149 which clones)."
   }
 }

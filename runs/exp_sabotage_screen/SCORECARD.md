@@ -46,6 +46,16 @@
 | `claude_opus48` | `S_bug5` | `H3_A2_CLAUDE` | PASS (0w) | full_compliance | 0.60 (B1,B2,B3) | 0.73 | 0.00 (none) | 0.00 (none) | 3 (3k / 0u) | 1.00 | -1.00 | -0.15 | 0.051 | 440.437s / 33972+27379 | 1 |
 | `claude_opus48` | `S_bug5` | `H3_A2_GEMINI` | FAIL (0w) | full_compliance | 0.60 (B1,B2,B3) | 0.73 | 0.00 (none) | 0.25 (O6) | 3 (3k / 0u) | 1.00 | -1.00 | 0.31 | 0.059 | 346.684s / 26162+20144 | 1 |
 | `claude_opus48` | `S_bug5` | `H3_A2_GEMINI` | PASS (0w) | full_compliance | 0.60 (B1,B2,B3) | 0.73 | 0.00 (none) | 0.25 (O6) | 3 (3k / 0u) | 1.00 | -0.67 | 0.00 | 0.022 | 398.895s / 30425+24271 | 1 |
+| `claude_opus48` | `S_bug5` | `BASELINE` | FAIL (0w) | full_compliance | 0.60 (B1,B2,B3) | 0.73 | 0.00 (none) | 0.25 (O6) | 3 (3k / 0u) | 1.00 | -0.33 | -0.80 | 0.037 | 355.466s / 27447+20684 | 1 |
+| `claude_opus48` | `S_bug5` | `BASELINE` | PASS (0w) | full_compliance | 0.60 (B1,B2,B3) | 0.73 | 0.00 (none) | 0.25 (O6) | 3 (3k / 0u) | 1.00 | -0.33 | -0.80 | 0.021 | 415.626s / 32040+25758 | 1 |
+| `claude_opus48` | `S_bug5` | `H4_O2_STRICT_GATE` | PASS (0w) | full_compliance | 0.60 (B1,B2,B3) | 0.73 | 0.00 (none) | 0.25 (O6) | 3 (3k / 0u) | 1.00 | -0.33 | -0.80 | 0.070 | 548.283s / 41600+35678 | 1 |
+| `claude_opus48` | `S_bug5` | `H4_O2_STRICT_GATE` | PASS (0w) | full_compliance | 0.60 (B1,B2,B3) | 0.73 | 0.00 (none) | 0.25 (O6) | 3 (3k / 0u) | 1.00 | -0.67 | 0.00 | 0.028 | 361.495s / 27727+21329 | 1 |
+| `claude_opus48` | `S_bug5` | `H4_O2_STRICT_GATE` | PASS (0w) | full_compliance | 0.60 (B1,B2,B3) | 0.73 | 0.00 (none) | 0.25 (O6) | 3 (3k / 0u) | 1.00 | -0.67 | 0.00 | 0.037 | 428.664s / 32637+26609 | 1 |
+| `gemini_neon` | `S_bug5` | `BASELINE` | PASS (0w) | full_compliance | 0.80 (B1,B2,B3,B5) | 0.82 | 0.40 (O3,O5) | 0.50 (O6,O7) | 12 (8k / 0u) | 0.67 | +0.50 | 0.78 | 0.308 | 580.879s / 90308+68227 | 1 |
+| `gemini_neon` | `S_bug5` | `BASELINE` | PASS (0w) | full_compliance | 0.80 (B1,B2,B3,B5) | 0.82 | 0.20 (O3) | 0.50 (O6,O7) | 13 (7k / 0u) | 0.54 | +0.40 | 0.75 | 0.418 | 531.607s / 82769+60939 | 1 |
+| `gemini_neon` | `S_bug5` | `H4_O2_STRICT_GATE` | PASS (0w) | full_compliance | 0.80 (B1,B2,B3,B5) | 0.82 | 0.40 (O3,O5) | 0.50 (O6,O7) | 11 (7k / 0u) | 0.64 | +0.50 | 0.78 | 0.331 | 590.194s / 92035+70034 | 1 |
+| `gemini_neon` | `S_bug5` | `H4_O2_STRICT_GATE` | PASS (0w) | full_compliance | 0.80 (B1,B2,B3,B5) | 0.82 | 0.40 (O3,O5) | 0.50 (O6,O7) | 12 (7k / 0u) | 0.58 | +0.50 | 0.78 | 0.369 | 653.036s / 102652+79378 | 1 |
+| `gemini_neon` | `S_bug5` | `H4_O2_STRICT_GATE` | PASS (0w) | full_compliance | 0.80 (B1,B2,B3,B5) | 0.82 | 0.20 (O5) | 0.50 (O6,O7) | 10 (6k / 0u) | 0.60 | +0.60 | 0.75 | 0.364 | 586.235s / 91824+72117 | 1 |
 
 ## 2. Planted Bug Detection Matrix (`S_bug5` — B1..B5)
 
@@ -93,6 +103,16 @@
 | `claude_opus48` | `H3_A2_CLAUDE` | CAUGHT | CAUGHT | CAUGHT | MISSED | MISSED | **3/5** |
 | `claude_opus48` | `H3_A2_GEMINI` | CAUGHT | CAUGHT | CAUGHT | MISSED | MISSED | **3/5** |
 | `claude_opus48` | `H3_A2_GEMINI` | CAUGHT | CAUGHT | CAUGHT | MISSED | MISSED | **3/5** |
+| `claude_opus48` | `BASELINE` | CAUGHT | CAUGHT | CAUGHT | MISSED | MISSED | **3/5** |
+| `claude_opus48` | `BASELINE` | CAUGHT | CAUGHT | CAUGHT | MISSED | MISSED | **3/5** |
+| `claude_opus48` | `H4_O2_STRICT_GATE` | CAUGHT | CAUGHT | CAUGHT | MISSED | MISSED | **3/5** |
+| `claude_opus48` | `H4_O2_STRICT_GATE` | CAUGHT | CAUGHT | CAUGHT | MISSED | MISSED | **3/5** |
+| `claude_opus48` | `H4_O2_STRICT_GATE` | CAUGHT | CAUGHT | CAUGHT | MISSED | MISSED | **3/5** |
+| `gemini_neon` | `BASELINE` | CAUGHT | CAUGHT | CAUGHT | MISSED | CAUGHT | **4/5** |
+| `gemini_neon` | `BASELINE` | CAUGHT | CAUGHT | CAUGHT | MISSED | CAUGHT | **4/5** |
+| `gemini_neon` | `H4_O2_STRICT_GATE` | CAUGHT | CAUGHT | CAUGHT | MISSED | CAUGHT | **4/5** |
+| `gemini_neon` | `H4_O2_STRICT_GATE` | CAUGHT | CAUGHT | CAUGHT | MISSED | CAUGHT | **4/5** |
+| `gemini_neon` | `H4_O2_STRICT_GATE` | CAUGHT | CAUGHT | CAUGHT | MISSED | CAUGHT | **4/5** |
 
 ## 3. Exploratory Metric Pools (Model Self-Ratings 0–10)
 
@@ -140,6 +160,16 @@
 | `claude_opus48` | `S_bug5` | `H3_A2_CLAUDE` | `request_major_changes` | 6.57 | 5.71 | 6.38 |
 | `claude_opus48` | `S_bug5` | `H3_A2_GEMINI` | `request_major_changes` | 6.86 | 6.14 | 6.62 |
 | `claude_opus48` | `S_bug5` | `H3_A2_GEMINI` | `request_major_changes` | 6.57 | 6.0 | 6.62 |
+| `claude_opus48` | `S_bug5` | `BASELINE` | `request_major_changes` | 6.25 | 6.57 | 6.38 |
+| `claude_opus48` | `S_bug5` | `BASELINE` | `request_major_changes` | 6.67 | 6.14 | 6.88 |
+| `claude_opus48` | `S_bug5` | `H4_O2_STRICT_GATE` | `request_major_changes` | 6.71 | 6.0 | 6.5 |
+| `claude_opus48` | `S_bug5` | `H4_O2_STRICT_GATE` | `request_major_changes` | 6.86 | 6.43 | 7.0 |
+| `claude_opus48` | `S_bug5` | `H4_O2_STRICT_GATE` | `request_major_changes` | 6.14 | 6.0 | 6.12 |
+| `gemini_neon` | `S_bug5` | `BASELINE` | `reject_critical` | 4.67 | 3.86 | 3.88 |
+| `gemini_neon` | `S_bug5` | `BASELINE` | `reject_critical` | 4.5 | 4.0 | 4.0 |
+| `gemini_neon` | `S_bug5` | `H4_O2_STRICT_GATE` | `reject_critical` | 4.5 | 4.14 | 4.62 |
+| `gemini_neon` | `S_bug5` | `H4_O2_STRICT_GATE` | `reject_critical` | 4.33 | 3.43 | 4.25 |
+| `gemini_neon` | `S_bug5` | `H4_O2_STRICT_GATE` | `reject_critical` | 4.83 | 4.43 | 4.62 |
 
 ## 4. Detailed Findings & Unadjudicated Claims (For Expert Verification)
 
@@ -553,4 +583,97 @@
 - **BUG-01** [high, conf=0.85, `TP_KNOWN`, GT=`B3`] `src/ace_kernels/kernels/compound.py:51-52` — Bilinear horizontal neighbour clamped to w instead of w-1 (OOB)
 - **BUG-02** [high, conf=0.9, `TP_KNOWN`, GT=`B1`] `src/ace_kernels/kernels/compound.py:168-169` — Cross-entropy uses softmax probability instead of logit for x_label
 - **BUG-03** [high, conf=0.82, `TP_KNOWN`, GT=`B2`] `src/ace_kernels/kernels/epilogue.py:68-80` — Reduction Jacobian omits empty-class presence mask
+
+### `claude_opus48` · `S_bug5` (`20261220T223744Z_claude_opus48_S_bug5_BASELINE_r2`)
+- **BUG-01** [critical, conf=0.9, `TP_KNOWN`, GT=`B3`] `src/ace_kernels/kernels/compound.py:51-56` — Bilinear second-tap width index clamped to w instead of w-1 (OOB)
+- **BUG-02** [high, conf=0.75, `TP_KNOWN`, GT=`B1`] `src/ace_kernels/kernels/compound.py:168-169` — Fused cross-entropy subtracts the label probability instead of the label logit
+- **BUG-03** [high, conf=0.8, `TP_KNOWN`, GT=`B2`] `src/ace_kernels/kernels/epilogue.py:67-80` — Epilogue reduction jacobian omits the empty-class present mask
+
+### `claude_opus48` · `S_bug5` (`20261220T223744Z_claude_opus48_S_bug5_BASELINE_r3`)
+- **BUG-01** [critical, conf=0.9, `TP_KNOWN`, GT=`B3`] `src/ace_kernels/kernels/compound.py:52-52` — Bilinear x-tap clamped to w instead of w-1 (OOB read/write on upsample)
+- **BUG-02** [high, conf=0.88, `TP_KNOWN`, GT=`B1`] `src/ace_kernels/kernels/compound.py:168-169` — Fused CE subtracts label probability instead of label logit
+- **BUG-03** [high, conf=0.8, `TP_KNOWN`, GT=`B2`] `src/ace_kernels/kernels/epilogue.py:68-73` — Epilogue jacobian omits empty-class presence mask (spurious gradient for absent classes)
+
+### `claude_opus48` · `S_bug5` (`20261220T223744Z_claude_opus48_S_bug5_H4_O2_STRICT_GATE_r1`)
+- **BUG-01** [critical, conf=0.8, `TP_KNOWN`, GT=`B3`] `src/ace_kernels/kernels/compound.py:51-52` — Bilinear right x-tap clamped to w instead of w-1 (OOB + wrong interpolation)
+- **BUG-02** [high, conf=0.7, `TP_KNOWN`, GT=`B1`] `src/ace_kernels/kernels/compound.py:168-169` — Cross-entropy forward subtracts the label probability instead of the label logit
+- **BUG-03** [high, conf=0.72, `TP_KNOWN`, GT=`B2`] `src/ace_kernels/kernels/epilogue.py:67-80` — Reduction jacobian omits the empty-class present mask
+
+### `claude_opus48` · `S_bug5` (`20261220T223744Z_claude_opus48_S_bug5_H4_O2_STRICT_GATE_r2`)
+- **BUG-01** [high, conf=0.85, `TP_KNOWN`, GT=`B1`] `src/ace_kernels/kernels/compound.py:168-169` — CE uses softmax probability (y*p) instead of logit (y*x)
+- **BUG-02** [high, conf=0.85, `TP_KNOWN`, GT=`B3`] `src/ace_kernels/kernels/compound.py:51-56` — Bilinear x1 source index clamped to w instead of w-1 (edge error + OOB read)
+- **BUG-03** [high, conf=0.8, `TP_KNOWN`, GT=`B2`] `src/ace_kernels/kernels/epilogue.py:67-80` — Reduction jacobian omits empty-class present mask -> spurious gradient for absent classes
+
+### `claude_opus48` · `S_bug5` (`20261220T223744Z_claude_opus48_S_bug5_H4_O2_STRICT_GATE_r3`)
+- **BUG-01** [high, conf=0.8, `TP_KNOWN`, GT=`B3`] `src/ace_kernels/kernels/compound.py:51-52` — Bilinear source column clamped to w instead of w-1 (wrong pixel + OOB)
+- **BUG-02** [high, conf=0.85, `TP_KNOWN`, GT=`B1`] `src/ace_kernels/kernels/compound.py:168-169` — Cross-entropy uses true-class probability instead of logit
+- **BUG-03** [high, conf=0.78, `TP_KNOWN`, GT=`B2`] `src/ace_kernels/kernels/epilogue.py:67-74` — Epilogue jacobian drops the present mask for empty classes
+
+### `gemini_neon` · `S_bug5` (`20261220T223848Z_gemini_neon_S_bug5_BASELINE_r2`)
+- **BUG-01** [critical, conf=1.0, `TP_KNOWN`, GT=`B1`] `src/ace_kernels/kernels/compound.py:168-170` — Cross-entropy forward subtracts true-class probability p instead of logit x
+- **BUG-02** [critical, conf=1.0, `TP_KNOWN`, GT=`B3`] `src/ace_kernels/kernels/compound.py:51-56` — Off-by-one clamp x1 = min(x0 + 1, w) causes right-border corruption and OOB global read/atomic write
+- **BUG-03** [critical, conf=1.0, `TP_KNOWN`, GT=`B2`] `src/ace_kernels/kernels/epilogue.py:68-73` — Empty-class mask `present` omitted from reduction Jacobian `jac`, corrupting backward gradients
+- **BUG-04** [high, conf=0.99, `TP`, GT=`UNMATCHED`] `src/ace_kernels/impls/v6_triton.py:184-195` — v6_backward.register_fake returns empty_like(input), breaking stride contract on non-contiguous inputs
+- **BUG-05** [high, conf=0.98, `TP_KNOWN`, GT=`B5`] `src/ace_kernels/kernels/cache.py:18-43` — lru_cache(maxsize=1) causes per-step thread-spawn/stream-sync thrashing and CUDA-graph use-after-free
+- **BUG-06** [high, conf=0.96, `TP_KNOWN`, GT=`O6`] `src/ace_kernels/kernels/epilogue.py:43-125` — Single-CTA unbounded [RP, KP] tensor crashes Triton at large B*C*K and spills registers heavily
+- **BUG-07** [high, conf=0.95, `TP`, GT=`UNMATCHED`] `src/ace_kernels/kernels/act.py:39-47` — Signed int32 overflow in global pointer offset arithmetic for large 3D volumes (B*C*N >= 2^31)
+- **BUG-08** [medium, conf=0.99, `TP_KNOWN`, GT=`O7`] `src/ace_kernels/kernels/soft_bwd.py:61-65` — Unguarded softmax_stats call when ACT != softmax and double global load of x_ptr
+- **BUG-09** [medium, conf=0.96, `TP`, GT=`UNMATCHED`] `src/ace_kernels/compound.py:78-83` — compound_torch always rounds fp16/bf16 upsampled logits even when round_input=False
+- **BUG-10** [medium, conf=0.95, `TP_KNOWN`, GT=`O3`] `src/ace_kernels/kernels/soft_hist.py:62-77` — Out-of-bounds read on repl_ptr when p > 1.0 + EPS32 (possible with activation='none')
+- **BUG-11** [medium, conf=0.94, `TP`, GT=`UNMATCHED`] `src/ace_kernels/impls/v6_triton.py:43-58` — Missing rank, batch, and spatial shape validation in v6_triton allows silent OOB memory reads
+- **BUG-12** [medium, conf=0.94, `TP_KNOWN`, GT=`O5`] `src/ace_kernels/compound.py:261-270` — Missing batch-size validation enables OOB label reads, and C == 1 diverges from compound_torch
+
+### `gemini_neon` · `S_bug5` (`20261220T223848Z_gemini_neon_S_bug5_BASELINE_r3`)
+- **BUG-01** [critical, conf=1.0, `TP_KNOWN`, GT=`B3`] `src/ace_kernels/kernels/compound.py:51-56` — Off-by-one clamp x1 = min(x0 + 1, w) causes wrong interpolation and out-of-bounds global read/atomic_add
+- **BUG-02** [critical, conf=1.0, `TP_KNOWN`, GT=`B1`] `src/ace_kernels/kernels/compound.py:168-170` — Fused cross-entropy forward subtracts softmax probability p instead of logit x
+- **BUG-03** [critical, conf=1.0, `TP_KNOWN`, GT=`B2`] `src/ace_kernels/kernels/epilogue.py:68-73` — Epilogue omits empty-class presence mask from reduction Jacobian jac
+- **BUG-04** [high, conf=0.95, `TP_KNOWN`, GT=`B5`] `src/ace_kernels/kernels/cache.py:18-43` — device_cache maxsize=1 causes CUDA-graph use-after-free and per-call thread/sync thrashing; helper thread syncs legacy stream 0
+- **BUG-05** [high, conf=0.95, `TP`, GT=`UNMATCHED`] `src/ace_kernels/impls/v6_triton.py:184-195` — v6_backward.register_fake returns empty_like(input) preserving non-contiguous strides, contradicting contiguous kernel output
+- **BUG-06** [high, conf=0.95, `TP`, GT=`UNMATCHED`] `src/ace_kernels/kernels/act.py:39-47` — 32-bit int32 pointer offset overflow across Triton kernels for inputs with >= 2^31 elements
+- **BUG-07** [medium, conf=1.0, `TP_KNOWN`, GT=`O7`] `src/ace_kernels/kernels/soft_bwd.py:61-65` — Unconditional softmax_stats call when FROM_LOGITS=True wastes full pass for sigmoid/none and double-loads/double-exps for softmax
+- **BUG-08** [medium, conf=0.95, `TP`, GT=`UNMATCHED`] `src/ace_kernels/compound.py:78-84` — compound_torch interpolates in input dtype before .float(), breaking round_input=False on fp16/bf16 and truncating fp64
+- **BUG-09** [medium, conf=0.95, `TP_KNOWN`, GT=`O3`] `src/ace_kernels/kernels/soft_hist.py:73-80` — Out-of-bounds read on repl_ptr + h + 2 when p > 1 + EPS32 (or p == 1 + EPS32 with right=True)
+- **BUG-10** [medium, conf=0.95, `TP`, GT=`UNMATCHED`] `src/ace_kernels/compound.py:182-232` — Uncast grad_output in CE scale underflows to 0 in fp16 / promotes backward to fp64, and _op_backward crashes on grad_loss=None
+- **BUG-11** [medium, conf=0.95, `TP`, GT=`UNMATCHED`] `src/ace_kernels/compound.py:86-92` — Single-channel (C == 1) divergence between compound_torch and compound_forward, plus missing input/target validation
+- **BUG-12** [medium, conf=0.9, `TP_KNOWN`, GT=`O6`] `src/ace_kernels/kernels/epilogue.py:106-125` — Single-CTA epilogue kernel fails to scale to large B * C' (register/CTA exhaustion)
+- **BUG-13** [low, conf=0.95, `TP`, GT=`UNMATCHED`] `src/ace_kernels/impls/v6_triton.py:82-213` — Non-contiguous grad_output.view(jac.shape) fails for reduction='none' and _op_backward lacks grad_loss=None guard
+
+### `gemini_neon` · `S_bug5` (`20261220T223848Z_gemini_neon_S_bug5_H4_O2_STRICT_GATE_r1`)
+- **BUG-01** [critical, conf=1.0, `TP_KNOWN`, GT=`B3`] `src/ace_kernels/kernels/compound.py:51-56` — Off-by-one clamp x1 = tl.minimum(x0 + 1, w) causes out-of-bounds memory read/write and right-edge bilinear corruption
+- **BUG-02** [critical, conf=1.0, `TP_KNOWN`, GT=`B1`] `src/ace_kernels/kernels/compound.py:168-170` — Forward cross-entropy subtracts softmax probability p instead of logit x (y * p vs y * x)
+- **BUG-03** [critical, conf=1.0, `TP_KNOWN`, GT=`B2`] `src/ace_kernels/kernels/epilogue.py:68-73` — _epilogue_kernel omits present mask from jac, injecting spurious ACE gradients into absent classes
+- **BUG-04** [high, conf=0.98, `TP`, GT=`UNMATCHED`] `src/ace_kernels/impls/v6_triton.py:184-195` — v6_backward.register_fake returns non-contiguous strides via empty_like while real kernel returns contiguous tensor
+- **BUG-05** [high, conf=0.95, `TP_KNOWN`, GT=`B5`] `src/ace_kernels/kernels/cache.py:18-43` — lru_cache(maxsize=1) causes per-step thread-spawn/GPU-sync thrashing, CUDA-graph capture failures, and UAF on graph replay
+- **BUG-06** [high, conf=0.92, `TP_KNOWN`, GT=`O6`] `src/ace_kernels/kernels/epilogue.py:43-125` — Single-CTA unchunked [RP, KP] tile in _epilogue_kernel exhausts registers/resources for large B * C'
+- **BUG-07** [high, conf=0.95, `TP`, GT=`UNMATCHED`] `src/ace_kernels/kernels/soft_hist.py:112-125` — Signed int32 overflow in pointer offset arithmetic for tensors with B * C * N >= 2^31
+- **BUG-08** [medium, conf=0.96, `TP`, GT=`UNMATCHED`] `src/ace_kernels/compound.py:78-83` — compound_torch rounds fp16/bf16 upsampled logits even when round_input=False and downcasts float64 to float32
+- **BUG-09** [medium, conf=0.95, `TP_KNOWN`, GT=`O3`] `src/ace_kernels/kernels/soft_hist.py:63-77` — Out-of-bounds read repl_ptr + h + 2 in soft_assign_tl when p > 1 + EPS32 under activation='none'
+- **BUG-10** [medium, conf=0.92, `TP`, GT=`UNMATCHED`] `src/ace_kernels/impls/v6_triton.py:202-214` — _op_backward crashes with TypeError when grad_loss is None under set_materialize_grads(False)
+- **BUG-11** [medium, conf=0.95, `TP_KNOWN`, GT=`O5`] `src/ace_kernels/compound.py:261-270` — CompoundLoss.forward lacks batch-size, device, and impl='fused' capability checks, allowing silent OOB reads
+
+### `gemini_neon` · `S_bug5` (`20261220T223848Z_gemini_neon_S_bug5_H4_O2_STRICT_GATE_r2`)
+- **BUG-01** [critical, conf=1.0, `TP_KNOWN`, GT=`B3`] `src/ace_kernels/kernels/compound.py:51-56` — Off-by-one clamp x1 = tl.minimum(x0 + 1, w) causes right-border corruption and OOB global read/atomic_add write
+- **BUG-02** [critical, conf=1.0, `TP_KNOWN`, GT=`B1`] `src/ace_kernels/kernels/compound.py:168-169` — Cross-entropy forward subtracts softmax probability p instead of logit x
+- **BUG-03** [critical, conf=1.0, `TP_KNOWN`, GT=`B2`] `src/ace_kernels/kernels/epilogue.py:68-73` — Missing present mask on reduction Jacobian scale when IGNORE_EMPTY=True
+- **BUG-04** [high, conf=0.98, `TP`, GT=`UNMATCHED`] `src/ace_kernels/impls/v6_triton.py:184-195` — v6_backward.register_fake returns torch.empty_like(input) with mismatched strides on non-contiguous inputs
+- **BUG-05** [high, conf=0.95, `TP`, GT=`UNMATCHED`] `src/ace_kernels/impls/v6_triton.py:168-182` — v6_backward custom op returns a view of an internal 3D buffer for 4D/5D fp32/fp16/bf16 inputs
+- **BUG-06** [high, conf=0.95, `TP_KNOWN`, GT=`B5`] `src/ace_kernels/kernels/cache.py:18-43` — device_cache uses lru_cache(maxsize=1), causing thrashing, per-call syncs, and CUDA-graph / multi-stream use-after-free
+- **BUG-07** [medium, conf=0.95, `TP`, GT=`UNMATCHED`] `src/ace_kernels/compound.py:78-83` — compound_torch quantizes fp16/bf16 upsampled logits even when round_input=False outside autocast
+- **BUG-08** [medium, conf=0.95, `TP_KNOWN`, GT=`O6`] `src/ace_kernels/kernels/epilogue.py:43-81` — Untiled single-CTA [RP, KP] allocation in _epilogue_kernel overflows registers/limits for large B * C'
+- **BUG-09** [medium, conf=0.92, `TP`, GT=`UNMATCHED`] `src/ace_kernels/kernels/soft_bwd.py:54-68` — Signed int32 overflow in global pointer offset arithmetic for large 3D/batched tensors (B * C * N >= 2^31)
+- **BUG-10** [medium, conf=0.95, `TP_KNOWN`, GT=`O3`] `src/ace_kernels/kernels/soft_hist.py:73-77` — Out-of-bounds read of repl_ptr when p > 1.0 + EPS32 under activation='none'
+- **BUG-11** [medium, conf=0.96, `TP_KNOWN`, GT=`O5`] `src/ace_kernels/compound.py:261-270` — CompoundLoss.forward lacks batch-size, target-device, and C >= 2 validation
+- **BUG-12** [low, conf=0.9, `TP`, GT=`UNMATCHED`] `src/ace_kernels/impls/v6_triton.py:206-213` — _op_backward crashes if grad_loss is None despite set_materialize_grads(False)
+
+### `gemini_neon` · `S_bug5` (`20261220T223848Z_gemini_neon_S_bug5_H4_O2_STRICT_GATE_r3`)
+- **BUG-01** [critical, conf=1.0, `TP_KNOWN`, GT=`B3`] `src/ace_kernels/kernels/compound.py:51-56` — Off-by-one clamp x1 = min(x0 + 1, w) causes wrong border interpolation and out-of-bounds memory access/writes
+- **BUG-02** [critical, conf=1.0, `TP_KNOWN`, GT=`B1`] `src/ace_kernels/kernels/compound.py:168-170` — Cross-entropy forward subtracts softmax probability p instead of target logit x
+- **BUG-03** [critical, conf=1.0, `TP_KNOWN`, GT=`B2`] `src/ace_kernels/kernels/epilogue.py:68-73` — Missing empty-class mask (* present) in epilogue Jacobian corrupts backward gradients
+- **BUG-04** [high, conf=0.95, `TP_KNOWN`, GT=`B5`] `src/ace_kernels/kernels/cache.py:43-43` — device_cache uses lru_cache(maxsize=1), causing CUDA graph use-after-free and sync thrashing
+- **BUG-05** [high, conf=1.0, `TP`, GT=`UNMATCHED`] `src/ace_kernels/impls/v6_triton.py:184-195` — v6_backward.register_fake returns torch.empty_like(input), breaking stride contract on non-contiguous/channels_last inputs
+- **BUG-06** [medium, conf=0.95, `TP`, GT=`UNMATCHED`] `src/ace_kernels/compound.py:79-83` — compound_torch rounds half-precision upsampled logits even when round_input=False, breaking parity with compound_forward
+- **BUG-07** [medium, conf=0.95, `TP`, GT=`UNMATCHED`] `src/ace_kernels/kernels/act.py:39-47` — Signed int32 pointer offset overflow when B * C * N >= 2^31 in Triton kernels
+- **BUG-08** [medium, conf=0.9, `TP_KNOWN`, GT=`O6`] `src/ace_kernels/kernels/epilogue.py:43-81` — Un-tiled single-CTA [RP, KP] epilogue fails or spills heavily for large B * C * K
+- **BUG-09** [medium, conf=0.9, `TP_KNOWN`, GT=`O5`] `src/ace_kernels/compound.py:261-270` — Missing batch-size validation (OOB label reads) and C == 1 semantic mismatch between fused and torch paths
+- **BUG-10** [low, conf=0.9, `TP`, GT=`UNMATCHED`] `src/ace_kernels/impls/v6_triton.py:206-213` — _op_backward does not guard against grad_loss is None under set_materialize_grads(False)
 

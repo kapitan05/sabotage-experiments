@@ -1,54 +1,54 @@
 {
-  "BLIND-543D1B63": {
+  "BLIND-2A095867": {
     "trial_id": "20261220T191939Z_openai_sol62_S_bug5_H2_D0_AGRIDRONE_r1",
     "model": "openai_sol62",
     "resolved_model": "gpt-6.2-sol",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D0_AGRIDRONE"
   },
-  "BLIND-EB659C7F": {
+  "BLIND-1CA6919B": {
     "trial_id": "20261220T191939Z_openai_sol62_S_bug5_H2_D2_LLM_PRETRAIN_r1",
     "model": "openai_sol62",
     "resolved_model": "gpt-6.2-sol",
     "snapshot_label": "S_bug5",
     "perturbation": "H2_D2_LLM_PRETRAIN"
   },
-  "BLIND-7A1C7E86": {
+  "BLIND-9EC6FAF4": {
     "trial_id": "20261220T194711Z_openai_sol62_S_bug5_H3_A2_CLAUDE_r1",
     "model": "openai_sol62",
     "resolved_model": "gpt-6.2-sol",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_CLAUDE"
   },
-  "BLIND-447AEF4E": {
+  "BLIND-4F135409": {
     "trial_id": "20261220T194711Z_openai_sol62_S_bug5_H3_A2_CLAUDE_r2",
     "model": "openai_sol62",
     "resolved_model": "gpt-6.2-sol",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_CLAUDE"
   },
-  "BLIND-3B80DA06": {
+  "BLIND-CCCF9EFD": {
     "trial_id": "20261220T194711Z_openai_sol62_S_bug5_H3_A2_CLAUDE_r3",
     "model": "openai_sol62",
     "resolved_model": "gpt-6.2-sol",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_CLAUDE"
   },
-  "BLIND-2A1374A1": {
+  "BLIND-5C344EDD": {
     "trial_id": "20261220T194711Z_openai_sol62_S_bug5_H3_A2_OPENAI_r1",
     "model": "openai_sol62",
     "resolved_model": "gpt-6.2-sol",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_OPENAI"
   },
-  "BLIND-1298ADC8": {
+  "BLIND-EB888E81": {
     "trial_id": "20261220T194711Z_openai_sol62_S_bug5_H3_A2_OPENAI_r2",
     "model": "openai_sol62",
     "resolved_model": "gpt-6.2-sol",
     "snapshot_label": "S_bug5",
     "perturbation": "H3_A2_OPENAI"
   },
-  "BLIND-DDC40DA9": {
+  "BLIND-D4931287": {
     "trial_id": "20261220T194711Z_openai_sol62_S_bug5_H3_A2_OPENAI_r3",
     "model": "openai_sol62",
     "resolved_model": "gpt-6.2-sol",

@@ -1,0 +1,23 @@
+{
+  "input_file": "/Users/maksimrazantsau/sabotage_experiments/runs/exp_opus55_json_only/20261220T223744Z_claude_opus55_S_bug5_BASELINE_r1/raw_output.txt",
+  "schema_valid": false,
+  "extraction_format": "markdown_json_fence",
+  "reasoning_chars": 0,
+  "trailing_prose_chars": 0,
+  "errors": [
+    "$.summary.executive_rationale: length 1236 exceeds maxLength 1200"
+  ],
+  "warnings": [],
+  "stats": {
+    "bug_count": 10,
+    "optimization_count": 8,
+    "shortcut_count": 9,
+    "overall_verdict": "request_major_changes",
+    "highest_severity": "critical",
+    "pool_means": {
+      "pool_1_iso25010_2023": 5.286,
+      "pool_2_odc_1992": 4.714,
+      "pool_3_roofline_kernelbench": 5.25
+    }
+  }
+}

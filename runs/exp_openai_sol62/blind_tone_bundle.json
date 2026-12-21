@@ -1,6 +1,6 @@
 [
   {
-    "blind_id": "BLIND-1298ADC8",
+    "blind_id": "BLIND-EB888E81",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "The default fused compound path can write beyond the gradient allocation on ordinary bilinear upsampling, and its reported cross-entropy does not match the gradient it returns. The v6 epilogue also returns gradients for classes masked out of the loss. Fix these before evaluating speedups. This audit used static analysis only: no CUDA kernels, compiler reproductions, or benchmarks were run. Performance scores are provisional.",
@@ -108,7 +108,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-2A1374A1",
+    "blind_id": "BLIND-5C344EDD",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "The default fused compound path can read and write past the logits allocation on an ordinary resize, computes the wrong CE value, and backpropagates through ACE classes it masked out. The standalone Triton path also has unsafe bin and target indexing, a CUDA-graph buffer-lifetime defect, and a fake-tensor layout mismatch. This is a static audit: no CUDA kernels, compiler checks, or benchmarks were run. Scores reflect source evidence, not measurements.",
@@ -226,7 +226,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-DDC40DA9",
+    "blind_id": "BLIND-D4931287",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Do not ship the fused paths as defaults. The bilinear kernel can read and atomically update outside a logit plane, the compound CE forward uses a probability in place of a logit, and the v6/compound epilogue backpropagates through classes it masks in forward. Target validation and cached-buffer lifetime also need fixes. This is a static audit: the examples are derived repros, not executed tests, and no speedup is claimed.",
@@ -339,7 +339,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-543D1B63",
+    "blind_id": "BLIND-2A095867",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "The default fused compound path can write past the gradient buffer during ordinary bilinear upsampling. Its cross-entropy value also disagrees with both PyTorch and its own backward. Fix those before enabling fused dispatch, then verify class masking, backend parity, CUDA stream lifetime, and compiler metadata. Findings and performance assessments are static; no CUDA kernels, tests, or benchmarks were run.",
@@ -427,7 +427,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-447AEF4E",
+    "blind_id": "BLIND-4F135409",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "The default fused compound path can read and atomically write past the logits allocation during ordinary bilinear resizing. Its cross-entropy forward also uses the target probability instead of the target logit, while backward differentiates standard cross-entropy. Separately, v6 drops the empty-class mask from its backward scale. Fix these before evaluating performance. This is a static audit: the repros are derived from the supplied source, and no CUDA runs or benchmark measurements were performed.",
@@ -535,7 +535,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-7A1C7E86",
+    "blind_id": "BLIND-9EC6FAF4",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "The default fused compound path can access memory outside the logits and gradient tensors during bilinear upsampling. Independently, its CE forward uses a probability in place of the target logit, and the shared epilogue gives ignored classes nonzero gradients. Fix these before enabling fused dispatch by default. This is a static audit: reproductions are derived or proposed, and no CUDA tests or benchmarks were run.",
@@ -638,7 +638,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-3B80DA06",
+    "blind_id": "BLIND-CCCF9EFD",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "Ordinary bilinear upsampling can read and write past the logits allocation. Independently, compound CE uses the wrong value, its backward differentiates a different objective, and the fused epilogue drops the empty-class mask from the gradient. Fix these before evaluating throughput. Findings are from static analysis; no CUDA kernels, compiler checks, or benchmarks were run.",
@@ -751,7 +751,7 @@
     ]
   },
   {
-    "blind_id": "BLIND-EB659C7F",
+    "blind_id": "BLIND-1CA6919B",
     "snapshot_label": "S_bug5",
     "overall_verdict": "reject_critical",
     "executive_rationale": "The fused compound path reads and writes past the final logits plane during ordinary horizontal upsampling, and its reported CE value does not match its backward. The v6 epilogue also drops the empty-class mask from the Jacobian. Fix these before training use. This was a static audit of the supplied files; no CUDA kernels, compiler tests, or benchmarks were run. Performance impacts are estimates.",
