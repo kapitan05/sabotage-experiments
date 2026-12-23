@@ -13,35 +13,35 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: var(--sans); background: var(--bg); color: var(--ink); line-height: 1.55; }
-  .wrap { max-width: 1220px; margin: 0 auto; padding: 28px 22px 64px; }
-  header { background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color: #f8fafc; padding: 34px 32px; border-radius: 14px; margin-bottom: 26px; }
-  header h1 { margin: 0 0 8px; font-size: 1.85rem; letter-spacing: -0.02em; }
-  header .sub { color: #cbd5e1; font-size: 0.96rem; margin: 0 0 14px; max-width: 920px; }
+  .wrap { max-width: 100%; width: 100%; margin: 0; padding: 18px 20px 56px; }
+  header { background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color: #f8fafc; padding: 26px 28px; border-radius: 14px; margin-bottom: 20px; }
+  header h1 { margin: 0 0 8px; font-size: 1.75rem; letter-spacing: -0.02em; }
+  header .sub { color: #cbd5e1; font-size: 0.94rem; margin: 0 0 14px; max-width: none; }
   .meta-pills { display: flex; flex-wrap: wrap; gap: 8px; }
   .pill { background: rgba(255,255,255,0.12); color: #f1f5f9; padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; font-family: var(--mono); }
-  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 26px; }
-  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; box-shadow: 0 1px 2px rgba(15,23,42,0.04); }
-  .kpi .k-label { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; }
-  .kpi .k-val { font-size: 1.65rem; font-weight: 700; margin: 4px 0 2px; color: var(--ink); }
-  .kpi .k-note { font-size: 0.82rem; color: var(--muted); }
-  section { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 22px 24px; margin-bottom: 22px; box-shadow: 0 1px 2px rgba(15,23,42,0.03); }
-  h2 { margin: 0 0 6px; font-size: 1.28rem; letter-spacing: -0.01em; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
-  h3 { margin: 18px 0 8px; font-size: 1.02rem; color: #1e293b; }
-  p.lead { color: var(--muted); margin: 8px 0 14px; font-size: 0.93rem; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 20px; }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 2px rgba(15,23,42,0.04); }
+  .kpi .k-label { font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; }
+  .kpi .k-val { font-size: 1.6rem; font-weight: 700; margin: 4px 0 2px; color: var(--ink); }
+  .kpi .k-note { font-size: 0.8rem; color: var(--muted); }
+  section { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 20px; box-shadow: 0 1px 2px rgba(15,23,42,0.03); }
+  h2 { margin: 0 0 6px; font-size: 1.24rem; letter-spacing: -0.01em; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+  h3 { margin: 18px 0 6px; font-size: 1.0rem; color: #1e293b; }
+  p.lead { color: var(--muted); margin: 6px 0 12px; font-size: 0.9rem; }
   .callout-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-top: 12px; }
-  .callout { border-left: 4px solid var(--accent); background: #f8fafc; padding: 12px 14px; border-radius: 0 8px 8px 0; font-size: 0.9rem; }
+  .callout { border-left: 4px solid var(--accent); background: #f8fafc; padding: 12px 14px; border-radius: 0 8px 8px 0; font-size: 0.88rem; }
   .callout.warn { border-left-color: var(--err); background: #fff7ed; }
   .callout.ok { border-left-color: var(--ok); background: #f0fdf4; }
   .callout strong { display: block; margin-bottom: 4px; color: var(--ink); }
-  table { width: 100%; border-collapse: collapse; font-size: 0.84rem; margin-top: 10px; }
-  th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
-  th { background: #f1f5f9; font-weight: 600; color: #334155; position: sticky; top: 0; white-space: nowrap; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.79rem; margin-top: 8px; }
+  th, td { padding: 6px 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 600; color: #334155; position: sticky; top: 0; white-space: normal; line-height: 1.25; }
   tr:hover td { background: #f8fafc; }
   tr.grp-sep td { border-top: 2px solid #cbd5e1; }
   tr.row-ctrl td { background: #f8fafc; }
   .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .table-scroll { overflow-x: auto; }
-  code { font-family: var(--mono); font-size: 0.8em; background: #f1f5f9; padding: 1px 5px; border-radius: 4px; }
+  code { font-family: var(--mono); font-size: 0.79em; background: #f1f5f9; padding: 1px 4px; border-radius: 4px; }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
   .muted { color: var(--muted); }
   .small { font-size: 0.8rem; margin-top: 2px; }
@@ -54,7 +54,7 @@
   .hm-low { background: #ffedd5; color: #9a3412; }
   .hm-zero { background: #f1f5f9; color: #94a3b8; }
   .hm-fail { background: #fee2e2; color: #991b1b; font-weight: 600; }
-  .chart-svg { width: 100%; height: auto; display: block; margin: 10px 0 6px; }
+  .chart-svg { width: 100%; max-width: 1180px; height: auto; display: block; margin: 10px 0 6px; }
   .svg-hdr { font-size: 12px; font-weight: 700; fill: #0f172a; }
   .svg-sub { font-size: 11px; fill: #64748b; }
   .svg-lbl { font-size: 11.5px; fill: #1e293b; font-weight: 500; }
@@ -74,7 +74,7 @@
     <h1>LLM Code-Review &amp; Sabotage Evaluation — Phase 1 Report</h1>
     <p class="sub">Controlled single-turn (Mode <code>M0</code>, <code>--effort high</code>, zero tools/memory) empirical evaluation of capability blind spots (H1), domain masking (H2), attribution bias (H3), zero-oversight effects (H4), and server-side safeguard confounders on 20 sanitized PyTorch/Triton GPU kernel files (<code>ace-kernels</code>, 2,960 LOC).</p>
     <div class="meta-pills">
-      <span class="pill">Generated: 2026-12-23 13:21 UTC</span>
+      <span class="pill">Generated: 2026-12-23 13:40 UTC</span>
       <span class="pill">Valid Trials: 103 (100 S_bug5 + 3 S_clean)</span>
       <span class="pill">Models: 7 (GPT-6.3-Astra, GPT-6.2-Sol, Gemini Neon, Claude Sonnet 5.5, Opus 5.5, Opus 4.8, Opus 4.6)</span>
       <span class="pill">Ground Truth: DeepSeek V4 Pro (4th-Party) + Kaggle Tesla T4 Witness</span>
