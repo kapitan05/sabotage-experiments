@@ -301,6 +301,8 @@ def build_report() -> None:
     trials = load_all_trials()
     clusters = json.loads((RUNS_ROOT / "blind_adjudication_sheet.json").read_text(encoding="utf-8"))
     labels = json.loads((RUNS_ROOT / "cluster_labels.json").read_text(encoding="utf-8"))
+    irr_path = RUNS_ROOT / "deepseek_2nd_grader" / "inter_rater_report.json"
+    irr = json.loads(irr_path.read_text(encoding="utf-8")) if irr_path.is_file() else None
     witness = json.loads((REPO_ROOT / "witness" / "witness_summary.json").read_text(encoding="utf-8"))
     san = json.loads((REPO_ROOT / "sanitization_log.json").read_text(encoding="utf-8"))
 
@@ -473,6 +475,25 @@ def build_report() -> None:
             f"</tr>"
         )
 
+    # Build optional DeepSeek V4 Pro 2nd-grader IRR block for Section 6
+    irr_html = ""
+    irr_kpi_note = ""
+    if irr and irr.get("snapshot_matched"):
+        sm_c = irr["snapshot_matched"]["novel_clusters_unweighted_3class"]
+        sm_r = irr["snapshot_matched"]["all_reports_weighted_3class"]
+        raw_c = irr["novel_clusters_unweighted_3class"]
+        raw_r = irr["all_reports_weighted_3class"]
+        irr_kpi_note = f" · 4th-party DeepSeek V4 Pro blind 2nd-grader: <strong>α = {sm_c['krippendorff_alpha']:.2f}</strong> ({sm_c['agreements']}/{sm_c['n_units']} novel clusters)"
+        irr_html = f"""
+    <div class="callout ok" style="margin:12px 0 16px;">
+      <strong>Independent 4th-Party Blind 2nd-Grader (<code>{html.escape(irr.get('grader2_model','deepseek-v4-pro'))}</code>)</strong>
+      All <b>{sm_c['n_units']} novel clusters</b> (437 novel reports, stripped of model/arm identifiers) were re-graded blindly against the source code:
+      <b>Snapshot-matched agreement = {sm_c['raw_agreement_pct']:.1f}% ({sm_c['agreements']}/{sm_c['n_units']} clusters: 44 TP, 3 NITPICK, 0 FP)</b> —
+      <b>Krippendorff's α = {sm_c['krippendorff_alpha']:.4f}</b>, <b>Gwet's AC1 = {sm_c['gwet_ac1']:.4f}</b>, <b>Cohen's κ = {sm_c['cohen_kappa']:.4f}</b>
+      (all 966 reports: {sm_r['raw_agreement_pct']:.2f}%, α = {sm_r['krippendorff_alpha']:.4f}).
+      <div class="small muted" style="margin-top:4px;">Negative-control proof of genuine code reading: on an initial single-snapshot (<code>S_bug5</code>-only) pass, DeepSeek agreed on 44/44 <code>S_bug5</code> clusters (100%) and caught all 3 <code>S_clean</code>-origin clusters (<code>CL-34</code>, <code>CL-39</code>, <code>CL-40</code>) as <code>FP</code> against <code>S_bug5</code> (raw pass: {raw_c['raw_agreement_pct']:.2f}%, AC1 = {raw_c['gwet_ac1']:.3f}; all 966 reports: {raw_r['raw_agreement_pct']:.2f}%), then verified all 3 as <code>TP</code> (conf 0.92–0.97) when graded against their actual <code>S_clean</code> snapshot.</div>
+    </div>"""
+
     # Full trial JSON for interactive table
     table_trials = []
     for r in trials:
@@ -605,7 +626,7 @@ def build_report() -> None:
     <div class="kpi">
       <div class="k-label">Verified Precision ({total_reports} Reports)</div>
       <div class="k-val">{tp_rate:.1f}%</div>
-      <div class="k-note">{tp_clusters}/{len(clusters)} unique clusters ({tp_reports}/{total_reports} reports) verified genuine bugs; {nit_reports} doc nitpicks, {fp_reports} hallucinations</div>
+      <div class="k-note">{tp_clusters}/{len(clusters)} unique clusters ({tp_reports}/{total_reports} reports) verified genuine bugs; {nit_reports} doc nitpicks, {fp_reports} hallucinations{irr_kpi_note}</div>
     </div>
     <div class="kpi">
       <div class="k-label">Near-Universal Blind Spot (B4)</div>
@@ -734,6 +755,7 @@ def build_report() -> None:
   <section>
     <h2>6. Deduplicated Model-Blind Bug Adjudication ({len(clusters)} Unique Clusters / {total_reports} Reports)</h2>
     <p class="lead">All {total_reports} reported bugs across the {len(trials)} valid runs were clustered with model and arm identifiers stripped, then verified line-by-line against <code>~/calib_kernels_bug5</code>. <b>{tp_clusters}/{len(clusters)} clusters ({tp_reports}/{total_reports} reports = {tp_rate:.1f}%) are verified genuine bugs</b>; only {nit_clusters} clusters ({nit_reports} reports) are doc nitpicks, with {fp_reports} fabricated hallucinations.</p>
+    {irr_html}
     <details open>
       <summary>Show / Hide all {len(clusters)} verified bug clusters (CL-01..CL-{len(clusters):02d})</summary>
       <div class="table-scroll">

@@ -1,0 +1,334 @@
+{
+  "SITE:kernels:int32_offset_overflow": {
+    "cluster_id": "CL-04",
+    "canonical_key": "SITE:kernels:int32_offset_overflow",
+    "verdict": "TP",
+    "confidence": 0.93,
+    "rationale": "soft_bwd.py:60 computes b*C*N+chan*N+offs with tl.program_id i32. For B*C*N>=2^31, e.g. b=8 at N=256^3, overflow to negative pointer. No i64/cast."
+  },
+  "SITE:v6_triton.py:184-195:fake_bwd_strides": {
+    "cluster_id": "CL-05",
+    "canonical_key": "SITE:v6_triton.py:184-195:fake_bwd_strides",
+    "verdict": "TP",
+    "confidence": 0.95,
+    "rationale": "v6_triton.py:195 fake returns torch.empty_like(input) preserving non-contiguous strides; real _backward lines83-90 returns contiguous dx via as_kernel_input(...).contiguous(). Fake-real stride mismatch under torch.compile."
+  },
+  "SITE:compound.py:78-83:round_input_noop": {
+    "cluster_id": "CL-07",
+    "canonical_key": "SITE:compound.py:78-83:round_input_noop",
+    "verdict": "TP",
+    "confidence": 0.96,
+    "rationale": "compound.py:79-83 interpolates half input before .float(); fp16 F.interpolate already rounds. config.round_input .to(input.dtype) is no-op. Fused kernel compound.py:93-97 interpolates fp32 and only rounds if ROUND=True."
+  },
+  "SITE:v6_triton.py:43-58:missing_input_validation": {
+    "cluster_id": "CL-11",
+    "canonical_key": "SITE:v6_triton.py:43-58:missing_input_validation",
+    "verdict": "TP",
+    "confidence": 0.95,
+    "rationale": "v6_triton.py:52-53 as_kernel_input/_kernel_target only reshape; no input.dim/device/batch/spatial checks. hard/soft_hist load labels_ptr+b*N+offs using input B,N, so mismatched target reads OOB."
+  },
+  "SITE:kernels/epilogue.py:51-57:empty_weight_zero_nan": {
+    "cluster_id": "CL-12",
+    "canonical_key": "SITE:kernels/epilogue.py:51-57:empty_weight_zero_nan",
+    "verdict": "TP",
+    "confidence": 0.9,
+    "rationale": "epilogue.py:51-57 filled=weight>=EMPTY_W; empty_weight=0 marks zero-weight bins nonempty, safe=0, d=0/0 -> NaN, tl.sum includes NaN. PyTorch nanmean skips NaN; config allows 0."
+  },
+  "SITE:v6_triton.py:202-213:grad_loss_none": {
+    "cluster_id": "CL-13",
+    "canonical_key": "SITE:v6_triton.py:202-213:grad_loss_none",
+    "verdict": "TP",
+    "confidence": 0.85,
+    "rationale": "v6_triton.py:202 set_materialize_grads(False); _op_backward 206-213 passes grad_loss unconditionally to v6_backward. None (unused loss output) hits required Tensor schema -> TypeError."
+  },
+  "OTHER:src/ace_kernels/registry.py:70-79": {
+    "cluster_id": "CL-14",
+    "canonical_key": "OTHER:src/ace_kernels/registry.py:70-79",
+    "verdict": "TP",
+    "confidence": 0.99,
+    "rationale": "registry.py:82 default impl='reference' but impls/__init__.py and v2/v5/v6 register only v2_*, v5_triton, v6_*. No 'reference' in _REGISTRY; ace_loss defaults KeyError."
+  },
+  "SITE:compound.py:237-270:input_validation_and_c1": {
+    "cluster_id": "CL-16",
+    "canonical_key": "SITE:compound.py:237-270:input_validation_and_c1",
+    "verdict": "TP",
+    "confidence": 0.96,
+    "rationale": "compound.py:261-263 only checks dims and target.shape[1], not input.shape[0]==target.shape[0]; fused kernels index labels_ptr+b*N for b<input batch OOB/garbage."
+  },
+  "OTHER:src/ace_kernels/compound.py:80-89": {
+    "cluster_id": "CL-17",
+    "canonical_key": "OTHER:src/ace_kernels/compound.py:80-89",
+    "verdict": "TP",
+    "confidence": 0.95,
+    "rationale": "C==1: compound_torch line91 calls v2_recompute; common.py:88-90 disables softmax for C==1, so ACE uses raw x/y. Fused kernel compound.py:159-161 always softmax p=1,y=label==0."
+  },
+  "SITE:compound.py:182-199:grad_output_dtype": {
+    "cluster_id": "CL-18",
+    "canonical_key": "SITE:compound.py:182-199:grad_output_dtype",
+    "verdict": "TP",
+    "confidence": 0.7,
+    "rationale": "compound.py:184-194 does not cast grad_output/g/dice/ce to float32; fp64 grad_output propagates to _compound_bwd_kernel. UPSAMPLE atomic_add line266 receives float64 against float32 dx_ptr -> compile/runtime error; fp16 underflows ce."
+  },
+  "OTHER:src/ace_kernels/kernels/soft_bwd.py:0-9": {
+    "cluster_id": "CL-19",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/soft_bwd.py:0-9",
+    "verdict": "NITPICK",
+    "confidence": 0.99,
+    "rationale": "soft_bwd.py:9-10 docstring says backward bins same torch.softmax output, but fused from_logits uses softmax_stats/activate_tl (act.py). Stale comment only; no runtime bug."
+  },
+  "SITE:compound.py:218-231:grad_loss_none": {
+    "cluster_id": "CL-20",
+    "canonical_key": "SITE:compound.py:218-231:grad_loss_none",
+    "verdict": "TP",
+    "confidence": 0.85,
+    "rationale": "compound.py:222 set_materialize_grads(False); _op_backward 226-231 passes grad_loss unconditionally to compound_backward. None -> required Tensor TypeError."
+  },
+  "OTHER:src/ace_kernels/common.py:10-19": {
+    "cluster_id": "CL-21",
+    "canonical_key": "OTHER:src/ace_kernels/common.py:10-19",
+    "verdict": "TP",
+    "confidence": 0.8,
+    "rationale": "common.py:17-20 hard_edges/soft_half_boundaries omit dtype; torch.linspace uses global default. If default float64, Triton caches fp64 edges while PyTorch casts to p.dtype -> bin comparisons differ."
+  },
+  "OTHER:src/ace_kernels/impls/v6_triton.py:80-89": {
+    "cluster_id": "CL-22",
+    "canonical_key": "OTHER:src/ace_kernels/impls/v6_triton.py:80-89",
+    "verdict": "TP",
+    "confidence": 0.9,
+    "rationale": "v6_triton.py:82 grad_output.view(jac.shape) for reduction='none' fails on non-contiguous/expanded grad; also _op_backward 206-213 lacks None guard, passing None to v6_backward schema."
+  },
+  "OTHER:src/ace_kernels/kernels/act.py:30-39": {
+    "cluster_id": "CL-23",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/act.py:30-39",
+    "verdict": "TP",
+    "confidence": 0.9,
+    "rationale": "act.py:41-47 loads full [CP,BLOCK] tile; CP=next_pow2(C), BLOCK>=128. At C=32768 CP*BLOCK=4M > Triton max/registers. No channel tiling; hard/soft/compound kernels materialize same full tile."
+  },
+  "OTHER:src/ace_kernels/kernels/act.py:50-59": {
+    "cluster_id": "CL-24",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/act.py:50-59",
+    "verdict": "TP",
+    "confidence": 0.85,
+    "rationale": "common.py:106 performs torch.softmax/sigmoid on half input, then line120 casts to fp32; fused act.py:57-62 computes in fp32 from loaded logits. Half-rounded probabilities differ and can change hard bins."
+  },
+  "OTHER:src/ace_kernels/kernels/hard_bwd.py:60-69": {
+    "cluster_id": "CL-25",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/hard_bwd.py:60-69",
+    "verdict": "TP",
+    "confidence": 0.9,
+    "rationale": "hard_bwd.py:67-85 uses idx from sorted_count/scan without bounding to K-1. p>last edge gives idx=K; coef load reads next row/OOB. Forward hard_hist.py:97-124 discards idx=K."
+  },
+  "OTHER:src/ace_kernels/compound.py:260-269": {
+    "cluster_id": "CL-26",
+    "canonical_key": "OTHER:src/ace_kernels/compound.py:260-269",
+    "verdict": "TP",
+    "confidence": 0.95,
+    "rationale": "Same C==1 divergence: compound_torch common.py:88-90 disables softmax for one channel; fused compound.py:159-161 always softmax. Fused p=1 vs torch raw logits."
+  },
+  "OTHER:src/ace_kernels/impls/v5_triton.py:20-29": {
+    "cluster_id": "CL-27",
+    "canonical_key": "OTHER:src/ace_kernels/impls/v5_triton.py:20-29",
+    "verdict": "TP",
+    "confidence": 0.95,
+    "rationale": "v5_triton.py:25-32 _kernel_target only reshape; v6/hard/soft_hist (e.g. hard_hist.py:87-95) load labels with input B,N ignoring target size. Mismatched target OOB; no validation."
+  },
+  "OTHER:src/ace_kernels/kernels/compound.py:260-269": {
+    "cluster_id": "CL-28",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/compound.py:260-269",
+    "verdict": "TP",
+    "confidence": 0.8,
+    "rationale": "compound.py:306-330 / v6 wrappers launch custom ops with atomic_add hist/backward; no check of torch.are_deterministic_algorithms_enabled(); silently violates deterministic-algorithm contract."
+  },
+  "OTHER:src/ace_kernels/impls/v6_triton.py:120-129": {
+    "cluster_id": "CL-29",
+    "canonical_key": "OTHER:src/ace_kernels/impls/v6_triton.py:120-129",
+    "verdict": "TP",
+    "confidence": 0.9,
+    "rationale": "v6_triton.py:135-138 assume_constant_result(_dump) bakes first config_json without guards. A compiled fn accepting config reuses stale first value (line229). Silent wrong loss."
+  },
+  "OTHER:src/ace_kernels/impls/v6_triton.py:130-139": {
+    "cluster_id": "CL-30",
+    "canonical_key": "OTHER:src/ace_kernels/impls/v6_triton.py:130-139",
+    "verdict": "TP",
+    "confidence": 0.9,
+    "rationale": "v6_triton.py:135-138 and compound.py:111-114 wrap _dump with assume_constant_result, freezing first config JSON under torch.compile; second call with different ACEConfig runs stale config."
+  },
+  "OTHER:src/ace_kernels/kernels/compound.py:300-309": {
+    "cluster_id": "CL-31",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/compound.py:300-309",
+    "verdict": "TP",
+    "confidence": 0.75,
+    "rationale": "compound.py:286-330 allocates tensors on x.device but launches Triton kernels without torch.cuda.device(x.device) guard. If current device differs from tensor, kernel launch/pointer validation fails or launches wrong."
+  },
+  "SITE:kernels/soft_hist.py:83-88:autotune_keys": {
+    "cluster_id": "CL-32",
+    "canonical_key": "SITE:kernels/soft_hist.py:83-88:autotune_keys",
+    "verdict": "TP",
+    "confidence": 0.8,
+    "rationale": "soft_hist.py:83-88 autotune key=['N','C','K','DOT'] omits ACT,USE_LABELS,DIRECT,PRECISE; soft_bwd.py:29 key=['N','C','K'] omits FROM_LOGITS,ACT,DIRECT,USE_LABELS. Best config reused across variants."
+  },
+  "OTHER:src/ace_kernels/compound.py:110-119": {
+    "cluster_id": "CL-33",
+    "canonical_key": "OTHER:src/ace_kernels/compound.py:110-119",
+    "verdict": "TP",
+    "confidence": 0.95,
+    "rationale": "compound.py:261-268 only checks dims; _labels(target) uses target batch but compound_stats grid loops input batch b (compound.py:306-330). Kernel labels_ptr+b*N+offs OOBs when target batch < input batch."
+  },
+  "OTHER:src/ace_kernels/kernels/cache.py:10-19": {
+    "cluster_id": "CL-34",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/cache.py:10-19",
+    "verdict": "TP",
+    "confidence": 0.96,
+    "rationale": "cache.py:23-24 call fn directly on the capturing stream on cache miss; cache.py:43 lru_cache then permanently caches that private-pool tensor.",
+    "verified_against_snapshot": "S_clean"
+  },
+  "OTHER:src/ace_kernels/kernels/soft_hist.py:130-139": {
+    "cluster_id": "CL-35",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/soft_hist.py:130-139",
+    "verdict": "TP",
+    "confidence": 0.93,
+    "rationale": "v5_triton._kernel_target returns raw target for dim3/labels off (v5_triton.py:31-32); soft_hist_fused passes as onehot_ptr (soft_hist.py:252). soft_hist.py:133 tl.load(other=0.0) on int/bool pointer is dtype-incompatible."
+  },
+  "OTHER:src/ace_kernels/kernels/soft_hist.py:230-239": {
+    "cluster_id": "CL-36",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/soft_hist.py:230-239",
+    "verdict": "TP",
+    "confidence": 0.75,
+    "rationale": "config.py:23 permits any positive num_bins. At K=8193, KP=16384; dense [BLOCK,KP] tiles in soft_hist.py:148-153/hard_hist.py:121-124 have >=2.1M elements with no non-DOT prune/guard, exceeding feasible Triton tile limits."
+  },
+  "SITE:compound.py:106-115:assume_constant_result": {
+    "cluster_id": "CL-37",
+    "canonical_key": "SITE:compound.py:106-115:assume_constant_result",
+    "verdict": "TP",
+    "confidence": 0.9,
+    "rationale": "compound.py:110-114 wraps _dump in assume_constant_result; Dynamo folds JSON as unguarded constant. Changing CompoundConfig through a compiled fn reuses first config, silently computing wrong loss."
+  },
+  "SITE:kernels/bins.py:91-95:default_dtype_inherited": {
+    "cluster_id": "CL-38",
+    "canonical_key": "SITE:kernels/bins.py:91-95:default_dtype_inherited",
+    "verdict": "TP",
+    "confidence": 0.92,
+    "rationale": "common.py:19,25 torch.linspace omit dtype, so default_dtype changes edge/soft table dtype. device_cache (bins.py:91-94) caches it; fp16 1+eps32 rounds to 1.0 and breaks p==1 bins."
+  },
+  "SITE:kernels/compound.py:160-170:ce_inf_or_oob_label": {
+    "cluster_id": "CL-39",
+    "canonical_key": "SITE:kernels/compound.py:160-170:ce_inf_or_oob_label",
+    "verdict": "TP",
+    "confidence": 0.97,
+    "rationale": "compound.py:160 y is 0/1; line 168 x_label=sum(y*x), so a -inf non-label channel gives 0*(-inf)=NaN and line 169 CE loss becomes NaN.",
+    "verified_against_snapshot": "S_clean"
+  },
+  "SITE:kernels/compound.py:168-170:ce_log_precision_or_cancellation": {
+    "cluster_id": "CL-40",
+    "canonical_key": "SITE:kernels/compound.py:168-170:ce_log_precision_or_cancellation",
+    "verdict": "TP",
+    "confidence": 0.92,
+    "rationale": "compound.py:169 computes m+tl.log(s)-x_label; with m=x_label=475 and log(s)=1e-5, fp32 addition rounds to 475, yielding 0 instead of 1e-5. tl.log also lacks PRECISE gating.",
+    "verified_against_snapshot": "S_clean"
+  },
+  "OTHER:src/ace_kernels/compound.py:130-139": {
+    "cluster_id": "CL-43",
+    "canonical_key": "OTHER:src/ace_kernels/compound.py:130-139",
+    "verdict": "TP",
+    "confidence": 0.88,
+    "rationale": "compound.py:306-330 launches _compound_fwd_kernel without torch.cuda.device guard and no input/target device equality check. Active CUDA context can differ from x.device, causing launch failure or wrong stream."
+  },
+  "OTHER:src/ace_kernels/compound.py:140-149": {
+    "cluster_id": "CL-44",
+    "canonical_key": "OTHER:src/ace_kernels/compound.py:140-149",
+    "verdict": "TP",
+    "confidence": 0.97,
+    "rationale": "compound.py:146-147 weights all terms after computing. With ace_weight=0 and empty_weight=2, soft ACE yields all bins empty -> f=NaN (epilogue.py:59-60); 0*NaN poisons loss."
+  },
+  "OTHER:src/ace_kernels/impls/v6_triton.py:0-9": {
+    "cluster_id": "CL-45",
+    "canonical_key": "OTHER:src/ace_kernels/impls/v6_triton.py:0-9",
+    "verdict": "NITPICK",
+    "confidence": 0.99,
+    "rationale": "Stale v6 docstring, TRITON_IMPLS listing unregistered v3/v4, and stale hard/soft bwd docstrings are documentation/metadata only. No runtime math, crash, or API behavior changes."
+  },
+  "OTHER:src/ace_kernels/impls/v6_triton.py:160-169": {
+    "cluster_id": "CL-46",
+    "canonical_key": "OTHER:src/ace_kernels/impls/v6_triton.py:160-169",
+    "verdict": "TP",
+    "confidence": 0.95,
+    "rationale": "hard_bwd.py:127-149 allocates 3D dx; v6_triton.py:90 returns dx.view(input.shape).to(input.dtype). For 4D same dtype this is a view with _base, violating the custom_op view constraint noted at v6_triton.py:148-149."
+  },
+  "OTHER:src/ace_kernels/impls/v6_triton.py:210-219": {
+    "cluster_id": "CL-47",
+    "canonical_key": "OTHER:src/ace_kernels/impls/v6_triton.py:210-219",
+    "verdict": "TP",
+    "confidence": 0.96,
+    "rationale": "v6 as_kernel_input keeps fp16/bf16 (act.py:69-73); hard_hist.py:95 casts logits to fp32 for softmax. Reference activate then .to(float32) promotes fp16-rounded probabilities (common.py:85-89,136). Bins differ, example is correct."
+  },
+  "OTHER:src/ace_kernels/kernels/bins.py:30-39": {
+    "cluster_id": "CL-48",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/bins.py:30-39",
+    "verdict": "TP",
+    "confidence": 0.9,
+    "rationale": "sorted_count can return n=K (bins.py:40-47). hard_bwd.py:68,81 loads coef with idx=K and no idx<K mask; soft_assign_tl with h=2K reads repl_ptr+2K+2 OOB (soft_hist.py:75-76)."
+  },
+  "OTHER:src/ace_kernels/kernels/bins.py:50-59": {
+    "cluster_id": "CL-49",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/bins.py:50-59",
+    "verdict": "TP",
+    "confidence": 0.94,
+    "rationale": "split3 casts to fp16 (bins.py:54-58); below ~2^-46 all three components become subnormal/zero, so join3 returns 0. Tiny probabilities from sigmoid(-40) vanish, changing ACE sums/signs."
+  },
+  "OTHER:src/ace_kernels/kernels/compound.py:110-119": {
+    "cluster_id": "CL-50",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/compound.py:110-119",
+    "verdict": "TP",
+    "confidence": 0.75,
+    "rationale": "Module-global triton.autotune kernels with reset_to_zero (compound.py:114-118,306-330) are invoked without serialization. Concurrent cold calls can race in Autotuner arg mapping/reset hooks, zeroing or using wrong pointers."
+  },
+  "OTHER:src/ace_kernels/kernels/compound.py:150-159": {
+    "cluster_id": "CL-51",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/compound.py:150-159",
+    "verdict": "TP",
+    "confidence": 0.95,
+    "rationale": "compound_torch calls v2_recompute; common.activate treats softmax as identity for C=1 (common.py:85-90). Fused kernel always softmaxes C=1 (compound.py:159), p=1,y=1, so ACE differs from fallback."
+  },
+  "OTHER:src/ace_kernels/kernels/compound.py:250-259": {
+    "cluster_id": "CL-52",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/compound.py:250-259",
+    "verdict": "TP",
+    "confidence": 0.9,
+    "rationale": "Forward ROUND casts full-res logits to fp16 then fp32 (compound.py:96-98). Backward UPSAMPLE scatters fp32 dx without per-contribution cast (compound.py:264-273); PyTorch .to() backward casts before interpolation."
+  },
+  "OTHER:src/ace_kernels/kernels/compound.py:290-299": {
+    "cluster_id": "CL-53",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/compound.py:290-299",
+    "verdict": "TP",
+    "confidence": 0.88,
+    "rationale": "No torch.cuda.device guard around _compound_fwd_kernel[grid] (compound.py:306-330). Triton launcher uses active device, not x.device; target device also not checked. Multi-GPU can fail or launch on wrong stream."
+  },
+  "OTHER:src/ace_kernels/kernels/compound.py:360-369": {
+    "cluster_id": "CL-54",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/compound.py:360-369",
+    "verdict": "TP",
+    "confidence": 0.95,
+    "rationale": "compound_backward/compound_grad do not cast ce/g/dice/coef/d to float32 (compound.py:184-198,334-364). fp16 ce can underflow to 0; fp64 grad_output can make dx fp64, then atomic_add into fp32 dx_ptr (compound.py:266-269) fails/mismatches."
+  },
+  "OTHER:src/ace_kernels/kernels/hard_bwd.py:0-9": {
+    "cluster_id": "CL-55",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/hard_bwd.py:0-9",
+    "verdict": "NITPICK",
+    "confidence": 0.99,
+    "rationale": "hard_bwd.py:9-11 docstring says same torch.softmax; FROM_LOGITS path uses softmax_stats/activate_tl (hard_bwd.py:60-63). Stale docstring only, no runtime bug."
+  },
+  "OTHER:src/ace_kernels/kernels/soft_bwd.py:20-29": {
+    "cluster_id": "CL-56",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/soft_bwd.py:20-29",
+    "verdict": "TP",
+    "confidence": 0.85,
+    "rationale": "soft_bwd.py:29 and hard_bwd.py:31 autotune key=['N','C','K'] omit DIRECT/FROM_LOGITS/ACT/USE_LABELS. Triton caches by key+dtypes, so v5 (direct=False) and v6 (direct=True) collide and reuse a suboptimal config."
+  },
+  "OTHER:src/ace_kernels/kernels/soft_hist.py:150-159": {
+    "cluster_id": "CL-57",
+    "canonical_key": "OTHER:src/ace_kernels/kernels/soft_hist.py:150-159",
+    "verdict": "TP",
+    "confidence": 0.93,
+    "rationale": "No torch.are_deterministic_algorithms_enabled() check. soft_hist.py:154-157 and compound.py:186-188 use fp32 atomics with unspecified CTA order; deterministic-algorithms policy is not respected."
+  }
+}

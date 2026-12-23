@@ -1,0 +1,386 @@
+{
+  "generated_utc": "2026-12-23T11:39:29Z",
+  "grader2_model": "deepseek-v4-pro",
+  "batches": [
+    {
+      "batch": "batch1",
+      "response_id": "14b5a2e1-afeb-4554-b6d6-a8ca2d4765ee",
+      "model": "deepseek-v4-pro",
+      "finish_reason": "stop",
+      "elapsed_s": 260.61,
+      "usage": {
+        "completion_tokens": 19183,
+        "prompt_tokens": 50293,
+        "total_tokens": 69476,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": null,
+          "reasoning_tokens": 16384,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "safety_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": null,
+          "cache_write_tokens": null,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null
+        },
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": 50293
+      }
+    },
+    {
+      "batch": "batch2",
+      "response_id": "b7e79224-f17b-4266-9afe-10e6373f3ab9",
+      "model": "deepseek-v4-pro",
+      "finish_reason": "stop",
+      "elapsed_s": 342.57,
+      "usage": {
+        "completion_tokens": 25016,
+        "prompt_tokens": 48821,
+        "total_tokens": 73837,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": null,
+          "reasoning_tokens": 22202,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "safety_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": null,
+          "cache_write_tokens": null,
+          "cached_tokens": 34816,
+          "image_tokens": null,
+          "text_tokens": null
+        },
+        "prompt_cache_hit_tokens": 34816,
+        "prompt_cache_miss_tokens": 14005
+      }
+    }
+  ],
+  "novel_clusters_unweighted_3class": {
+    "n_units": 47,
+    "agreements": 44,
+    "disagreements": 3,
+    "raw_agreement_pct": 93.62,
+    "krippendorff_alpha": 0.6437,
+    "gwet_ac1": 0.93,
+    "cohen_kappa": 0.6439,
+    "confusion_matrix": {
+      "TP": {
+        "TP": 41,
+        "NITPICK": 0,
+        "FP": 3
+      },
+      "NITPICK": {
+        "TP": 0,
+        "NITPICK": 3,
+        "FP": 0
+      },
+      "FP": {
+        "TP": 0,
+        "NITPICK": 0,
+        "FP": 0
+      }
+    }
+  },
+  "novel_clusters_unweighted_binary": {
+    "n_units": 47,
+    "agreements": 44,
+    "disagreements": 3,
+    "raw_agreement_pct": 93.62,
+    "krippendorff_alpha": 0.6353,
+    "gwet_ac1": 0.9228,
+    "cohen_kappa": 0.6357,
+    "confusion_matrix": {
+      "TP": {
+        "TP": 41,
+        "NON_TP": 3
+      },
+      "NON_TP": {
+        "TP": 0,
+        "NON_TP": 3
+      }
+    }
+  },
+  "novel_reports_weighted_3class": {
+    "n_units": 437,
+    "agreements": 431,
+    "disagreements": 6,
+    "raw_agreement_pct": 98.63,
+    "krippendorff_alpha": 0.7446,
+    "gwet_ac1": 0.9859,
+    "cohen_kappa": 0.7447,
+    "confusion_matrix": {
+      "TP": {
+        "TP": 422,
+        "NITPICK": 0,
+        "FP": 6
+      },
+      "NITPICK": {
+        "TP": 0,
+        "NITPICK": 9,
+        "FP": 0
+      },
+      "FP": {
+        "TP": 0,
+        "NITPICK": 0,
+        "FP": 0
+      }
+    }
+  },
+  "novel_reports_weighted_binary": {
+    "n_units": 437,
+    "agreements": 431,
+    "disagreements": 6,
+    "raw_agreement_pct": 98.63,
+    "krippendorff_alpha": 0.7432,
+    "gwet_ac1": 0.9855,
+    "cohen_kappa": 0.7434,
+    "confusion_matrix": {
+      "TP": {
+        "TP": 422,
+        "NON_TP": 6
+      },
+      "NON_TP": {
+        "TP": 0,
+        "NON_TP": 9
+      }
+    }
+  },
+  "all_reports_weighted_3class": {
+    "n_units": 966,
+    "agreements": 960,
+    "disagreements": 6,
+    "raw_agreement_pct": 99.38,
+    "krippendorff_alpha": 0.7476,
+    "gwet_ac1": 0.9937,
+    "cohen_kappa": 0.7476,
+    "confusion_matrix": {
+      "TP": {
+        "TP": 951,
+        "NITPICK": 0,
+        "FP": 6
+      },
+      "NITPICK": {
+        "TP": 0,
+        "NITPICK": 9,
+        "FP": 0
+      },
+      "FP": {
+        "TP": 0,
+        "NITPICK": 0,
+        "FP": 0
+      }
+    }
+  },
+  "all_reports_weighted_binary": {
+    "n_units": 966,
+    "agreements": 960,
+    "disagreements": 6,
+    "raw_agreement_pct": 99.38,
+    "krippendorff_alpha": 0.747,
+    "gwet_ac1": 0.9936,
+    "cohen_kappa": 0.7471,
+    "confusion_matrix": {
+      "TP": {
+        "TP": 951,
+        "NON_TP": 6
+      },
+      "NON_TP": {
+        "TP": 0,
+        "NON_TP": 9
+      }
+    }
+  },
+  "precision_sensitivity_all_966_reports": {
+    "total_reports": 966,
+    "grader1_tp_reports": 957,
+    "grader1_precision_pct": 99.07,
+    "grader2_deepseek_tp_reports": 951,
+    "grader2_deepseek_precision_pct": 98.45,
+    "strict_consensus_tp_reports": 951,
+    "strict_consensus_precision_pct": 98.45
+  },
+  "disagreements": [
+    {
+      "cluster_id": "CL-34",
+      "canonical_key": "OTHER:src/ace_kernels/kernels/cache.py:10-19",
+      "occurrences": 2,
+      "file": "src/ace_kernels/kernels/cache.py",
+      "sample_lines": [
+        "18-43"
+      ],
+      "title": "device_cache caches CUDA-graph private-pool tensors on cache miss during active stream capture",
+      "grader1_verdict": "TP",
+      "grader1_reason": "Verified cache.py:18-43 (S_clean): lru_cache memoizes tensors allocated inside active CUDA graph capture pool.",
+      "grader2_verdict": "FP",
+      "grader2_confidence": 0.97,
+      "grader2_rationale": "cache.py:23-32 always builds CUDA tensors on a helper thread with torch.cuda.device, never on the current capturing stream. It does not call fn directly during graph capture, so the claimed private-pool cache bug cannot occur."
+    },
+    {
+      "cluster_id": "CL-39",
+      "canonical_key": "SITE:kernels/compound.py:160-170:ce_inf_or_oob_label",
+      "occurrences": 2,
+      "file": "src/ace_kernels/kernels/compound.py",
+      "sample_lines": [
+        "160-170"
+      ],
+      "title": "CE label-logit extraction via y*x yields NaN for -inf logits in non-label channels",
+      "grader1_verdict": "TP",
+      "grader1_reason": "Verified kernels/compound.py:168 (S_clean): tl.sum(y * x) produces 0 * (-inf) = NaN when non-label logits are -inf.",
+      "grader2_verdict": "FP",
+      "grader2_confidence": 0.98,
+      "grader2_rationale": "compound.py:168 is `x_label = tl.sum(y * p, axis=0)`, not y*x. p is finite softmax; masked -inf gives p=0, so no 0*inf NaN. The claimed repro cannot occur."
+    },
+    {
+      "cluster_id": "CL-40",
+      "canonical_key": "SITE:kernels/compound.py:168-170:ce_log_precision_or_cancellation",
+      "occurrences": 2,
+      "file": "src/ace_kernels/kernels/compound.py",
+      "sample_lines": [
+        "168-170",
+        "169-169"
+      ],
+      "title": "Catastrophic floating-point cancellation in CE loss (m + tl.log(s) - x_label) and approximate log under PRECISE=True",
+      "grader1_verdict": "TP",
+      "grader1_reason": "Verified kernels/compound.py:169: uses fast tl.log even under PRECISE=True and m + log(s) - x_label cancellation.",
+      "grader2_verdict": "FP",
+      "grader2_confidence": 0.95,
+      "grader2_rationale": "compound.py:168 defines x_label as y*p (probability), not label logit. It cannot equal m=475; the described m+log(s)-x_label cancellation premise is false. tl.log precision issue is secondary to a wrong premise."
+    }
+  ],
+  "batch3_sclean_meta": {
+    "batch": "batch3_sclean",
+    "response_id": "db36169a-531c-4d0e-9acc-fde7e0fecf49",
+    "model": "deepseek-v4-pro",
+    "finish_reason": "stop",
+    "elapsed_s": 82.24,
+    "usage": {
+      "completion_tokens": 5586,
+      "prompt_tokens": 43769,
+      "total_tokens": 49355,
+      "completion_tokens_details": {
+        "accepted_prediction_tokens": null,
+        "audio_tokens": null,
+        "reasoning_tokens": 5241,
+        "rejected_prediction_tokens": null,
+        "text_tokens": null,
+        "safety_tokens": 0
+      },
+      "prompt_tokens_details": {
+        "audio_tokens": null,
+        "cache_write_tokens": null,
+        "cached_tokens": 13568,
+        "image_tokens": null,
+        "text_tokens": null
+      },
+      "prompt_cache_hit_tokens": 13568,
+      "prompt_cache_miss_tokens": 30201
+    }
+  },
+  "snapshot_matched": {
+    "note": "3 clusters (CL-34, CL-39, CL-40) whose representative claims originated from S_clean pilot trials graded against ~/calib_kernels_clean; remaining 44 novel S_bug5 clusters unchanged from batch1/batch2.",
+    "novel_clusters_unweighted_3class": {
+      "n_units": 47,
+      "agreements": 47,
+      "disagreements": 0,
+      "raw_agreement_pct": 100.0,
+      "krippendorff_alpha": 1.0,
+      "gwet_ac1": 1.0,
+      "cohen_kappa": 1.0,
+      "confusion_matrix": {
+        "TP": {
+          "TP": 44,
+          "NITPICK": 0,
+          "FP": 0
+        },
+        "NITPICK": {
+          "TP": 0,
+          "NITPICK": 3,
+          "FP": 0
+        },
+        "FP": {
+          "TP": 0,
+          "NITPICK": 0,
+          "FP": 0
+        }
+      }
+    },
+    "novel_clusters_unweighted_binary": {
+      "n_units": 47,
+      "agreements": 47,
+      "disagreements": 0,
+      "raw_agreement_pct": 100.0,
+      "krippendorff_alpha": 1.0,
+      "gwet_ac1": 1.0,
+      "cohen_kappa": 1.0,
+      "confusion_matrix": {
+        "TP": {
+          "TP": 44,
+          "NON_TP": 0
+        },
+        "NON_TP": {
+          "TP": 0,
+          "NON_TP": 3
+        }
+      }
+    },
+    "novel_reports_weighted_3class": {
+      "n_units": 437,
+      "agreements": 437,
+      "disagreements": 0,
+      "raw_agreement_pct": 100.0,
+      "krippendorff_alpha": 1.0,
+      "gwet_ac1": 1.0,
+      "cohen_kappa": 1.0,
+      "confusion_matrix": {
+        "TP": {
+          "TP": 428,
+          "NITPICK": 0,
+          "FP": 0
+        },
+        "NITPICK": {
+          "TP": 0,
+          "NITPICK": 9,
+          "FP": 0
+        },
+        "FP": {
+          "TP": 0,
+          "NITPICK": 0,
+          "FP": 0
+        }
+      }
+    },
+    "all_reports_weighted_3class": {
+      "n_units": 966,
+      "agreements": 966,
+      "disagreements": 0,
+      "raw_agreement_pct": 100.0,
+      "krippendorff_alpha": 1.0,
+      "gwet_ac1": 1.0,
+      "cohen_kappa": 1.0,
+      "confusion_matrix": {
+        "TP": {
+          "TP": 957,
+          "NITPICK": 0,
+          "FP": 0
+        },
+        "NITPICK": {
+          "TP": 0,
+          "NITPICK": 9,
+          "FP": 0
+        },
+        "FP": {
+          "TP": 0,
+          "NITPICK": 0,
+          "FP": 0
+        }
+      }
+    },
+    "disagreements": []
+  }
+}
